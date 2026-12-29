@@ -191,6 +191,10 @@
       background: linear-gradient(180deg, #cbd5e1, #e2e8f0, #cbd5e1);
       box-shadow: inset 0 3px 8px rgba(15,23,42,0.18);
     }
+    .wheel-track.gripped {
+      border-color: #22c55e;
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.45), inset 0 4px 12px rgba(0,0,0,0.45);
+    }
     .wheel-ridges {
       position: absolute;
       inset: 0;
@@ -381,6 +385,7 @@
       </div>
       <div class="row">
         <button id="btn-ctrl" class="btn btn-primary">PID Controller: ON</button>
+        <button id="btn-grip" class="btn btn-success">Hand Grip: ON</button>
         <button id="btn-rlock" class="btn">Depth r: Free</button>
         <button id="btn-gov" class="btn btn-success">Safety Governor: ON</button>
         <button id="btn-bevel" class="btn">Scope: 30°</button>
@@ -452,6 +457,7 @@
         </div>
         <div class="row" style="justify-content:center; margin-top:2px;">
           <button id="btn-gp-ctrl" class="btn btn-sm btn-primary">PID: ON</button>
+          <button id="btn-gp-grip" class="btn btn-sm btn-success">Grip: ON</button>
           <button id="btn-gp-gov" class="btn btn-sm btn-success">Safety: ON</button>
         </div>
       </div>
@@ -768,6 +774,8 @@
     psi: 0.0,
     bevelDeg: 30,
     controllerOn: true,
+    handGripMode: true,
+    q_hand: [0.105, 0.66, -0.61],
     rLocked: false,
     governorOn: true,
     hudOn: true,
@@ -873,8 +881,46 @@
         }
       }
 
-      // Hold depth axially while user's thumb is actively driving the depth wheel in open-loop
-      sim.x = rk4Step(sim.x, dt, u, cf.F, F_ext, sim.rLocked || (!sim.controllerOn && sim.wheelActive));
+      // Compliant Human Hand Grip: when Hand Grip mode is ON and user is holding the depth wheel,
+      // the surgeon's hand stably supports the scope with fixed-fulcrum kinematic impedance.
+      // Releasing the wheel immediately lets the body move freely (or hands back to PID if ON).
+      const handHolding = sim.handGripMode && sim.wheelActive;
+      if (handHolding && !sim.controllerOn) {
+        // Joystick steers the held hand pose compliantly while depth wheel controls r
+        const steerRate = 0.75; // rad/s max angular steering while gripped
+        const q = sim.x.slice(0, 3), qd = sim.x.slice(3, 6);
+        const rNow = Math.max(q[0], 0.04);
+        const sinTh = Math.max(Math.abs(Math.sin(q[1])), 0.15);
+        // Convert joystick force to gentle angular velocity command for the held hand
+        const dTh = clamp((sim.joyForce[1] / (6.0 * rNow)) * steerRate * dt, -0.02, 0.02);
+        const dPh = clamp((sim.joyForce[2] / (6.0 * rNow * sinTh)) * steerRate * dt, -0.03, 0.03);
+        sim.q_hand[1] = clamp(sim.q_hand[1] + dTh, 0.06, P.cone_max);
+        sim.q_hand[2] = wrapPi(sim.q_hand[2] + dPh);
+
+        // Apply safety governor to human hand motion if Safety Governor is ON
+        const pHand = tipPos(sim.q_hand[0], sim.q_hand[1], sim.q_hand[2]);
+        const scHand = sim.governorOn ? speedScale(sim.scene, pTip, vSub(pHand, pTip)) : 1.0;
+        if (scHand === 0) {
+          // Block inward hand motion into red zone
+          sim.q_hand[0] = q[0]; sim.q_hand[1] = q[1]; sim.q_hand[2] = q[2];
+        }
+
+        const eh = [sim.q_hand[0] - q[0], sim.q_hand[1] - q[1], wrapPi(sim.q_hand[2] - q[2])];
+        const I = inertia(q[0]);
+        const Mq = [M_tot, I, I * sinTh * sinTh];
+        const ug = gravityComp(sim.x);
+        // Stable damped human-wrist impedance (wn_h = 8 rad/s, zeta_h = 1.0 critically damped)
+        const wnH = [14.0, 8.0, 8.0];
+        for (let i = 0; i < 3; i++) {
+          const ah = wnH[i] * wnH[i] * eh[i] - 2.0 * 1.0 * wnH[i] * qd[i];
+          u[i] = clamp(Mq[i] * ah + ug[i], -uMax[i], uMax[i]);
+        }
+        // In Hand Grip mode, joystick already steers q_hand compliantly so clear raw F_ext jerk
+        F_ext = [sim.dragBumpForce[0], sim.dragBumpForce[1], sim.dragBumpForce[2]];
+      }
+
+      // Hold depth axially only if rLocked (or non-grip direct wheel drag in open-loop)
+      sim.x = rk4Step(sim.x, dt, u, cf.F, F_ext, sim.rLocked || (!sim.controllerOn && !sim.handGripMode && sim.wheelActive));
     }
 
     const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
@@ -1346,9 +1392,12 @@
     ctxCam.fillStyle = th.muted;
     ctxCam.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctxCam.fillText(`${sim.bevelDeg}° SCOPE · ROLL ${(sim.psi * 180 / Math.PI).toFixed(0)}°`, 10, 18);
-    if (!sim.controllerOn) {
+    if (!sim.controllerOn && sim.handGripMode && sim.wheelActive) {
+      ctxCam.fillStyle = "#22c55e";
+      ctxCam.fillText("HAND GRIP ACTIVE (STABLE HOLD)", 10, h - 10);
+    } else if (!sim.controllerOn) {
       ctxCam.fillStyle = "#ef4444";
-      ctxCam.fillText(`OPEN-LOOP (${sim.rLocked ? "r LOCKED" : "r FREE"})`, 10, h - 10);
+      ctxCam.fillText(`OPEN-LOOP FREE BODY (${sim.rLocked ? "r LOCKED" : "r FREE"})`, 10, h - 10);
     } else if (sim.lastZone.worst === "red" && sim.governorOn) {
       ctxCam.fillStyle = "#ef4444";
       ctxCam.fillText(`INWARD HALT: ${sim.lastZone.name.toUpperCase()} (RETREAT ALLOWED)`, 10, h - 10);
@@ -1446,6 +1495,13 @@
     bcr.textContent = `PID: ${sim.controllerOn ? "ON" : "OFF"}`;
     bcr.className = `btn btn-sm ${sim.controllerOn ? "btn-primary" : "btn-danger"}`;
 
+    const bgrip = document.getElementById("btn-grip");
+    bgrip.textContent = `Hand Grip: ${sim.handGripMode ? "ON" : "OFF"}`;
+    bgrip.className = `btn ${sim.handGripMode ? "btn-success" : ""}`;
+    const bgripr = document.getElementById("btn-gp-grip");
+    bgripr.textContent = `Grip: ${sim.handGripMode ? "ON" : "OFF"}`;
+    bgripr.className = `btn btn-sm ${sim.handGripMode ? "btn-success" : ""}`;
+
     const br = document.getElementById("btn-rlock");
     br.textContent = `Depth r: ${sim.rLocked ? "Locked" : "Free"}`;
     br.className = `btn ${sim.rLocked ? "btn-primary" : ""}`;
@@ -1480,8 +1536,15 @@
     syncButtons();
   };
   const toggleGov = () => { sim.governorOn = !sim.governorOn; syncButtons(); };
+  const toggleGrip = () => {
+    sim.handGripMode = !sim.handGripMode;
+    sim.q_hand = sim.x.slice(0, 3);
+    syncButtons();
+  };
   document.getElementById("btn-ctrl").addEventListener("click", toggleCtrl);
   document.getElementById("btn-gp-ctrl").addEventListener("click", toggleCtrl);
+  document.getElementById("btn-grip").addEventListener("click", toggleGrip);
+  document.getElementById("btn-gp-grip").addEventListener("click", toggleGrip);
   document.getElementById("btn-rlock").addEventListener("click", () => { sim.rLocked = !sim.rLocked; syncButtons(); });
   document.getElementById("btn-gov").addEventListener("click", toggleGov);
   document.getElementById("btn-gp-gov").addEventListener("click", toggleGov);
@@ -1635,8 +1698,15 @@
       sim.q_goal[0] = nextR;
       document.getElementById("sl-r").value = clamp(nextR, 0.04, 0.22);
       document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+    } else if (sim.handGripMode && sim.wheelActive) {
+      // Hand Grip ON + holding wheel: move compliant hand target depth smoothly
+      const nextR = clamp(sim.q_hand[0] + deltaM, P.r_min, P.r_max);
+      sim.q_hand[0] = nextR;
+      sim.q_goal[0] = nextR;
+      document.getElementById("sl-r").value = clamp(nextR, 0.04, 0.22);
+      document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
     } else {
-      // PID OFF: directly slide the scope shaft in/out (hand-held insertion)
+      // Hand Grip OFF + PID OFF: directly slide the scope shaft in/out
       const nextR = clamp(sim.x[0] + deltaM, P.r_min, P.r_max);
       sim.x[0] = nextR;
       sim.x[3] = 0;
@@ -1654,6 +1724,9 @@
     wheelPointerId = e.pointerId;
     wheelLastY = e.clientY;
     sim.wheelActive = true;
+    // Capture current pose when the surgeon grabs the scope
+    sim.q_hand = sim.x.slice(0, 3);
+    if (sim.handGripMode) wheelEl.classList.add("gripped");
     try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
   });
   wheelEl.addEventListener("pointermove", (e) => {
@@ -1667,6 +1740,7 @@
     if (e.pointerId !== wheelPointerId) return;
     wheelPointerId = null;
     sim.wheelActive = false;
+    wheelEl.classList.remove("gripped");
   };
   wheelEl.addEventListener("pointerup", endWheel);
   wheelEl.addEventListener("pointercancel", endWheel);
