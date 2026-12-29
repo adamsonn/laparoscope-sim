@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laparoscopic Camera State-Space Simulator</title>
+  <style>
+    :root {
+      --bg: #0f141b;
+      --card: #161d27;
+      --secondary: #1f2937;
+      --border: #2a3647;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+    }
+    @media (prefers-color-scheme: light) {
+      :root:not(.dark) {
+        --bg: #f1f5f9;
+        --card: #ffffff;
+        --secondary: #f1f5f9;
+        --border: #cbd5e1;
+        --fg: #0f172a;
+        --muted: #475569;
+        --primary: #2563eb;
+        --primary-fg: #ffffff;
+      }
+    }
+    html.light {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --secondary: #f1f5f9;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --primary-fg: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .pad { padding: 12px 14px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.08s ease;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:active { transform: translateY(1px); }
+    .btn-sm { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
+    .btn-primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
+    .btn-success { background: rgba(34, 197, 94, 0.18); color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
+    .grid-views { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; }
+    .grid-ctrl { display: grid; grid-template-columns: 5fr 7fr; gap: 12px; }
+    .grid-bumps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .grid-sliders { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
+    .grid-tel { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; align-items: center; }
+    @media (max-width: 960px) {
+      .grid-views, .grid-ctrl { grid-template-columns: 1fr; }
+      .grid-tel { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .grid-bumps, .grid-sliders, .grid-tel { grid-template-columns: repeat(2, 1fr); }
+    }
+    .pane-bar {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .canvas-box { position: relative; width: 100%; height: 390px; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .legend {
+      position: absolute;
+      bottom: 8px;
+      left: 8px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(15, 20, 27, 0.82);
+      color: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 11px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      pointer-events: none;
+    }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+    .sec-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .slider-lbl { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+    .slider-top { display: flex; justify-content: space-between; gap: 8px; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .pill { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .tel-lbl { font-size: 11.5px; color: var(--muted); }
+    .tel-val { font-size: 14px; font-weight: 700; }
+    .divider { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+    .spark-wrap { height: 32px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Header & Primary Toggles -->
+    <div class="card pad header">
+      <div>
+        <h1>Laparoscopic Camera State-Space Simulator</h1>
+        <p class="sub">
+          Real-time Lagrangian rigid-body dynamics (Eqs. 6–12) · Drag 3D view to orbit · Toggle controller &amp; bump the scope
+        </p>
+      </div>
+      <div class="row">
+        <button id="btn-ctrl" class="btn btn-primary">PID Controller: ON</button>
+        <button id="btn-rlock" class="btn">Depth r: Free</button>
+        <button id="btn-gov" class="btn btn-success">Safety Governor: ON</button>
+        <button id="btn-bevel" class="btn">Scope: 30°</button>
+        <button id="btn-hud" class="btn">Organ HUD: ON</button>
+        <button id="btn-reset" class="btn">Reset</button>
+      </div>
+    </div>
+
+    <!-- Dual Viewports -->
+    <div class="grid-views">
+      <!-- 3D Scene -->
+      <div class="card">
+        <div class="pane-bar">
+          <div>
+            <strong>3D Scene View</strong>
+            <span style="color:var(--muted); margin-left:6px;">(drag to orbit · scroll to zoom)</span>
+          </div>
+          <div class="row">
+            <button id="btn-mode-orbit" class="btn btn-sm btn-primary">Orbit</button>
+            <button id="btn-mode-bump" class="btn btn-sm">Drag-Bump</button>
+          </div>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas-3d"></canvas>
+          <div class="legend">
+            <span><span class="dot" style="background:#8c2d19"></span>Liver</span>
+            <span><span class="dot" style="background:#4f9a3c"></span>Gallbladder</span>
+            <span><span class="dot" style="background:#d9c23a"></span>Cystic duct</span>
+            <span><span class="dot" style="background:#2f9e8f"></span>CBD</span>
+            <span><span class="dot" style="background:#3b5bdb"></span>Portal vein</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Laparoscope Camera View -->
+      <div class="card">
+        <div class="pane-bar">
+          <strong>Laparoscope Camera View (70° FOV)</strong>
+          <span id="zone-pill" class="pill">GREEN · SAFE</span>
+        </div>
+        <div class="canvas-box">
+          <canvas id="canvas-cam"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controls Row -->
+    <div class="grid-ctrl">
+      <!-- Bump & Scenarios -->
+      <div class="card pad">
+        <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+          <span class="sec-title">Bump / Disturb Scope</span>
+          <span id="bump-status" class="mono" style="font-size:12px; color:var(--muted);">Idle</span>
+        </div>
+        <div class="grid-bumps">
+          <button data-bump="lat_pos" class="btn bump-btn">Lateral +1 N</button>
+          <button data-bump="lat_neg" class="btn bump-btn">Lateral −1 N</button>
+          <button data-bump="tilt" class="btn bump-btn">Tilt 0.2 N·m</button>
+          <button data-bump="axial_in" class="btn bump-btn">Axial +2 N</button>
+          <button data-bump="axial_out" class="btn bump-btn">Axial −2 N</button>
+          <button data-bump="random" class="btn btn-primary bump-btn">Random Jolt</button>
+        </div>
+
+        <div class="divider">
+          <div class="sec-title" style="margin-bottom:8px;">Quick Scenarios</div>
+          <div class="row">
+            <button data-preset="gb" class="btn btn-sm preset-btn">View Gallbladder</button>
+            <button data-preset="cbd" class="btn btn-sm preset-btn">Approach CBD (Test Safety)</button>
+            <button data-preset="shallow" class="btn btn-sm preset-btn">Shallow 8 cm (Tilt Unstable)</button>
+            <button data-preset="deep" class="btn btn-sm preset-btn">Deep 18 cm (r-Locked Stable)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sliders -->
+      <div class="card pad">
+        <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+          <span class="sec-title">Target Pose, Optics &amp; Controller</span>
+          <span id="keff-badge" class="mono" style="font-size:12px; color:var(--muted);">k_eff: —</span>
+        </div>
+        <div class="grid-sliders">
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Target Depth r</span><span id="lbl-r" class="mono">10.5 cm</span></div>
+            <input id="sl-r" type="range" min="0.04" max="0.22" step="0.002" value="0.105" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Target Polar θ</span><span id="lbl-th" class="mono">38°</span></div>
+            <input id="sl-th" type="range" min="0.08" max="0.85" step="0.01" value="0.66" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Target Azimuth φ</span><span id="lbl-ph" class="mono">−35°</span></div>
+            <input id="sl-ph" type="range" min="-3.14" max="3.14" step="0.02" value="-0.61" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Scope Roll ψ (for 30°)</span><span id="lbl-psi" class="mono">0°</span></div>
+            <input id="sl-psi" type="range" min="-3.14" max="3.14" step="0.03" value="0.0" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">PID Bandwidth ωₙ</span><span id="lbl-wn" class="mono">10.0 rad/s</span></div>
+            <input id="sl-wn" type="range" min="3" max="16" step="0.5" value="10" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Safety Zone Scale</span><span id="lbl-zs" class="mono">×1.00</span></div>
+            <input id="sl-zs" type="range" min="0.5" max="2.0" step="0.25" value="1.0" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Telemetry -->
+    <div class="card pad grid-tel">
+      <div>
+        <div class="tel-lbl">Depth r / Inertia I(r)</div>
+        <div id="tel-r" class="tel-val mono">10.5 cm</div>
+      </div>
+      <div>
+        <div class="tel-lbl">Tilt θ / Azim φ</div>
+        <div id="tel-ang" class="tel-val mono">38.0° / −35°</div>
+      </div>
+      <div>
+        <div class="tel-lbl">Nearest Structure</div>
+        <div id="tel-clear" class="tel-val mono">—</div>
+      </div>
+      <div>
+        <div class="tel-lbl">Tip Contact Force</div>
+        <div id="tel-force" class="tel-val mono">0.00 N</div>
+      </div>
+      <div>
+        <div class="tel-lbl">Tip Error</div>
+        <div id="tel-err" class="tel-val mono">0.0 mm</div>
+      </div>
+      <div>
+        <div class="tel-lbl" style="margin-bottom:3px;">Error History</div>
+        <div class="spark-wrap"><canvas id="canvas-spark"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // =========================================================================
+  // 1. Exact Model Parameters (synced 1:1 with src/params.py & src/control.py)
+  // =========================================================================
+  const P = {
+    L: 0.31,
+    d: 0.010,
+    m_s: 0.20,
+    m_h: 0.30,
+    g: 9.81,
+    F_c: 1.5,
+    c_ax: 5.0,
+    k_w: 0.6,
+    c_w: 0.05,
+    P_insuf: 15 * 133.322,
+    eps_v: 1e-3,
+    cone_max: 50 * Math.PI / 180,
+    r_min: 0.03,
+    r_max: 0.28,
+    fov_deg: 70,
+  };
+  const M_tot = P.m_s + P.m_h;
+  const F_insuf = P.P_insuf * Math.PI * (P.d / 2) ** 2;
+
+  const s_c = (r) => (P.m_s * (r - P.L / 2) + P.m_h * (r - P.L)) / M_tot;
+  const inertia = (r) => (P.m_s / P.L) * (r ** 3 - (r - P.L) ** 3) / 3.0 + P.m_h * (r - P.L) ** 2;
+  const dInertia = (r) => 2.0 * M_tot * s_c(r);
+
+  const vAdd = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const vSub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const vScale = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+  const vDot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const vCross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const vNorm = (a) => Math.hypot(a[0], a[1], a[2]);
+  const vUnit = (a) => { const n = vNorm(a) || 1e-12; return [a[0]/n, a[1]/n, a[2]/n]; };
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const wrapPi = (a) => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+
+  function basis(th, ph) {
+    const st = Math.sin(th), ct = Math.cos(th), sp = Math.sin(ph), cp = Math.cos(ph);
+    return {
+      er: [st * cp, st * sp, ct],
+      et: [ct * cp, ct * sp, -st],
+      ep: [-sp, cp, 0],
+    };
+  }
+  const tipPos = (r, th, ph) => vScale(basis(th, ph).er, r);
+  const handlePos = (r, th, ph) => vScale(basis(th, ph).er, -(P.L - r));
+  function viewDir(th, ph, psi, bevelDeg) {
+    const b = bevelDeg * Math.PI / 180;
+    const { er, et, ep } = basis(th, ph);
+    const cb = Math.cos(b), sb = Math.sin(b), cp = Math.cos(psi), sp = Math.sin(psi);
+    return [
+      cb * er[0] + sb * (cp * et[0] + sp * ep[0]),
+      cb * er[1] + sb * (cp * et[1] + sp * ep[1]),
+      cb * er[2] + sb * (cp * et[2] + sp * ep[2]),
+    ];
+  }
+  function toSpherical(p) {
+    const r = vNorm(p);
+    return [r, Math.acos(clamp(p[2] / (r || 1e-9), -1, 1)), Math.atan2(p[1], p[0])];
+  }
+
+  // =========================================================================
+  // 2. Anatomy & Directional Safety Governor (no red-zone deadlock!)
+  // =========================================================================
+  function makeScene(zoneScale = 1.0) {
+    const s = zoneScale;
+    return [
+      { name: "Liver", kind: "ellipsoid", a: [0.15, -0.05, 0.10], b: [0.08, 0.10, 0.04], r: 0, k: 200, F_safe: 3.0, red: 0.005*s, yellow: 0.015*s, color: "#8c2d19", hi: "#c44b2b" },
+      { name: "Gallbladder", kind: "ellipsoid", a: [0.10, -0.07, 0.145], b: [0.04, 0.015, 0.015], r: 0, k: 150, F_safe: 2.0, red: 0.003*s, yellow: 0.010*s, color: "#4f9a3c", hi: "#74c95e" },
+      { name: "Cystic duct", kind: "capsule", a: [0.062, -0.065, 0.15], b: [0.05, -0.04, 0.155], r: 0.003, k: 150, F_safe: 1.0, red: 0.005*s, yellow: 0.015*s, color: "#d9c23a", hi: "#f5df5b" },
+      { name: "Common bile duct", kind: "capsule", a: [0.09, -0.035, 0.155], b: [0.0, -0.03, 0.165], r: 0.004, k: 150, F_safe: 1.0, red: 0.008*s, yellow: 0.020*s, color: "#2f9e8f", hi: "#52d1bf" },
+      { name: "Portal vein", kind: "capsule", a: [0.09, -0.02, 0.17], b: [0.0, -0.015, 0.18], r: 0.007, k: 150, F_safe: 1.0, red: 0.010*s, yellow: 0.025*s, color: "#3b5bdb", hi: "#6985f5" },
+    ];
+  }
+
+  function structDist(st, p) {
+    if (st.kind === "ellipsoid") {
+      const q = [(p[0]-st.a[0])/st.b[0], (p[1]-st.a[1])/st.b[1], (p[2]-st.a[2])/st.b[2]];
+      const nq = vNorm(q);
+      const mb = Math.min(st.b[0], st.b[1], st.b[2]);
+      return nq > 0 ? (nq - 1.0) * mb : -mb;
+    }
+    const ab = vSub(st.b, st.a);
+    const t = clamp(vDot(vSub(p, st.a), ab) / (vDot(ab, ab) || 1e-12), 0, 1);
+    return vNorm(vSub(p, vAdd(st.a, vScale(ab, t)))) - st.r;
+  }
+
+  function structNormal(st, p) {
+    const h = 1e-4;
+    const gx = (structDist(st, [p[0]+h, p[1], p[2]]) - structDist(st, [p[0]-h, p[1], p[2]])) / (2*h);
+    const gy = (structDist(st, [p[0], p[1]+h, p[2]]) - structDist(st, [p[0], p[1]-h, p[2]])) / (2*h);
+    const gz = (structDist(st, [p[0], p[1], p[2]+h]) - structDist(st, [p[0], p[1], p[2]-h])) / (2*h);
+    return vUnit([gx, gy, gz]);
+  }
+
+  function contactForce(scene, p) {
+    let F = [0, 0, 0], maxRatio = 0, hitName = null;
+    for (const st of scene) {
+      const d = structDist(st, p);
+      if (d < 0) {
+        const mag = st.k * (-d);
+        F = vAdd(F, vScale(structNormal(st, p), mag));
+        if (mag / st.F_safe > maxRatio) { maxRatio = mag / st.F_safe; hitName = st.name; }
+      }
+    }
+    return { F, mag: vNorm(F), hitName, overSafe: maxRatio > 1.0 };
+  }
+
+  function zoneStatus(scene, p) {
+    const rank = { green: 0, yellow: 1, red: 2 };
+    let worst = "green", name = scene[0].name, clear = Infinity;
+    for (const st of scene) {
+      const d = structDist(st, p);
+      const z = d < st.red ? "red" : d < st.yellow ? "yellow" : "green";
+      if (rank[z] > rank[worst] || (z === worst && d < clear)) {
+        worst = z; name = st.name; clear = d;
+      }
+    }
+    return { clear, worst, name };
+  }
+
+  function speedScale(scene, p, vDir) {
+    let scale = 1.0;
+    const vn = vDir ? vNorm(vDir) : 0;
+    const vHat = vn > 1e-12 ? vScale(vDir, 1 / vn) : null;
+    for (const st of scene) {
+      const d = structDist(st, p);
+      if (d < st.yellow) {
+        // Directional check: allow unrestricted retreat away from the structure
+        if (vHat && vDot(vHat, structNormal(st, p)) >= 0) continue;
+        if (d <= st.red) return 0.0;
+        scale = Math.min(scale, (d - st.red) / (st.yellow - st.red));
+      }
+    }
+    return scale;
+  }
+
+  // =========================================================================
+  // 3. Dynamics & Gain-Scheduled PID (synced with src/dynamics.py & control.py)
+  // =========================================================================
+  function gravityComp(x) {
+    const r = x[0], th = x[1];
+    return [
+      -M_tot * P.g * Math.cos(th) + F_insuf,
+      P.k_w * th + M_tot * P.g * s_c(r) * Math.sin(th),
+      0.0,
+    ];
+  }
+
+  function dynamics(x, u, F_tip, F_ext, rLocked) {
+    const [r, th, ph, rd, thd, phd] = x;
+    const s = Math.sin(th), c = Math.cos(th);
+    const s2 = Math.max(s * s, 1e-6);
+    const I = inertia(r), dI = dInertia(r), sc = s_c(r);
+
+    const Q = [u[0] + F_ext[0], u[1] + F_ext[1], u[2] + F_ext[2]];
+    Q[0] += -P.c_ax * rd - F_insuf - P.F_c * Math.tanh(rd / P.eps_v);
+    Q[1] += -P.k_w * th - P.c_w * thd;
+    Q[2] += -P.c_w * s2 * phd;
+    if (F_tip) {
+      const { er, et, ep } = basis(th, ph);
+      Q[0] += vDot(F_tip, er);
+      Q[1] += r * vDot(F_tip, et);
+      Q[2] += r * s * vDot(F_tip, ep);
+    }
+
+    const rdd = rLocked ? 0.0 : (Q[0] + M_tot * sc * (thd*thd + s2*phd*phd) + M_tot * P.g * c) / M_tot;
+    const thdd = (Q[1] - dI * rd * thd + I * s * c * phd*phd - M_tot * P.g * sc * s) / I;
+    const phdd = (Q[2] - dI * rd * s2 * phd - 2 * I * s * c * thd * phd) / (I * s2);
+    return [rLocked ? 0.0 : rd, thd, phd, rdd, thdd, phdd];
+  }
+
+  function rk4Step(x, dt, u, F_tip, F_ext, rLocked) {
+    const k1 = dynamics(x, u, F_tip, F_ext, rLocked);
+    const x2 = x.map((v, i) => v + 0.5 * dt * k1[i]);
+    const k2 = dynamics(x2, u, F_tip, F_ext, rLocked);
+    const x3 = x.map((v, i) => v + 0.5 * dt * k2[i]);
+    const k3 = dynamics(x3, u, F_tip, F_ext, rLocked);
+    const x4 = x.map((v, i) => v + dt * k3[i]);
+    const k4 = dynamics(x4, u, F_tip, F_ext, rLocked);
+    const xn = x.map((v, i) => v + (dt / 6) * (k1[i] + 2*k2[i] + 2*k3[i] + k4[i]));
+
+    if (rLocked) xn[3] = 0;
+    if (xn[0] < P.r_min) { xn[0] = P.r_min; if (xn[3] < 0) xn[3] *= -0.15; }
+    if (xn[0] > P.r_max) { xn[0] = P.r_max; if (xn[3] > 0) xn[3] *= -0.15; }
+    if (xn[1] < 0.04) { xn[1] = 0.04; if (xn[4] < 0) xn[4] *= -0.15; }
+    if (xn[1] > P.cone_max) { xn[1] = P.cone_max; if (xn[4] > 0) xn[4] *= -0.2; }
+    xn[2] = wrapPi(xn[2]);
+    return xn;
+  }
+
+  // =========================================================================
+  // 4. Simulation State
+  // =========================================================================
+  const sim = {
+    x: [0.105, 0.66, -0.61, 0, 0, 0],
+    q_ref: [0.105, 0.66, -0.61],
+    q_goal: [0.105, 0.66, -0.61],
+    integ: [0, 0, 0],
+    psi: 0.0,
+    bevelDeg: 30,
+    controllerOn: true,
+    rLocked: false,
+    governorOn: true,
+    hudOn: true,
+    wn: 10.0,
+    zoneScale: 1.0,
+    scene: makeScene(1.0),
+    bump: { force: [0, 0, 0], timer: 0, label: "Idle", vec3: [0, 0, 0] },
+    dragBumpForce: [0, 0, 0],
+    dragMode: "orbit",
+    trail: [],
+    errHist: [],
+    lastContact: { F: [0,0,0], mag: 0, hitName: null, overSafe: false },
+    lastZone: { clear: 0.05, worst: "green", name: "Gallbladder" },
+  };
+
+  function stepSim(frameDt) {
+    const subSteps = 8;
+    const dt = Math.min(frameDt, 0.033) / subSteps;
+    const vMax = [0.05, 0.6, 0.6]; // matches src/control.py
+    const uMax = [15.0, 2.0, 2.0];
+
+    for (let k = 0; k < subSteps; k++) {
+      const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
+      const cf = contactForce(sim.scene, pTip);
+      sim.lastContact = cf;
+
+      let F_ext = [sim.dragBumpForce[0], sim.dragBumpForce[1], sim.dragBumpForce[2]];
+      if (sim.bump.timer > 0) {
+        sim.bump.timer = Math.max(0, sim.bump.timer - dt);
+        F_ext[0] += sim.bump.force[0];
+        F_ext[1] += sim.bump.force[1];
+        F_ext[2] += sim.bump.force[2];
+        if (sim.bump.timer === 0) {
+          sim.bump.force = [0, 0, 0];
+          sim.bump.vec3 = [0, 0, 0];
+          sim.bump.label = "Idle";
+        }
+      }
+
+      const dq = [
+        sim.q_goal[0] - sim.q_ref[0],
+        sim.q_goal[1] - sim.q_ref[1],
+        wrapPi(sim.q_goal[2] - sim.q_ref[2]),
+      ];
+      const vDir = vSub(
+        tipPos(
+          sim.q_ref[0] + clamp(dq[0], -vMax[0]*dt, vMax[0]*dt),
+          sim.q_ref[1] + clamp(dq[1], -vMax[1]*dt, vMax[1]*dt),
+          wrapPi(sim.q_ref[2] + clamp(dq[2], -vMax[2]*dt, vMax[2]*dt))
+        ),
+        tipPos(sim.q_ref[0], sim.q_ref[1], sim.q_ref[2])
+      );
+      const sc = sim.governorOn ? speedScale(sim.scene, pTip, vDir) : 1.0;
+
+      const qd_ref = [0, 0, 0];
+      if (sim.controllerOn) {
+        if (Math.hypot(dq[0], dq[1], dq[2]) > 1e-6 && sc > 0) {
+          for (let i = 0; i < 3; i++) {
+            const step = clamp(dq[i], -vMax[i] * sc * dt, vMax[i] * sc * dt);
+            sim.q_ref[i] += step;
+            qd_ref[i] = step / dt;
+          }
+          sim.q_ref[2] = wrapPi(sim.q_ref[2]);
+        }
+      } else {
+        sim.q_ref = [sim.x[0], sim.x[1], sim.x[2]];
+        sim.integ = [0, 0, 0];
+      }
+
+      let u = [0, 0, 0];
+      if (sim.controllerOn) {
+        const q = sim.x.slice(0, 3), qd = sim.x.slice(3, 6);
+        const e = [sim.q_ref[0] - q[0], sim.q_ref[1] - q[1], wrapPi(sim.q_ref[2] - q[2])];
+        const wnArr = [2.0 * sim.wn, sim.wn, sim.wn]; // matches src/control.py (20, 10, 10) at wn=10
+        const kiArr = [150.0, 150.0, 150.0];
+        const zeta = 0.9;
+        const I = inertia(q[0]);
+        const sinTh = Math.max(Math.abs(Math.sin(q[1])), 1e-2);
+        const Mq = [M_tot, I, I * sinTh * sinTh];
+        const ug = gravityComp(sim.x);
+
+        const integNext = [sim.integ[0] + e[0]*dt, sim.integ[1] + e[1]*dt, sim.integ[2] + e[2]*dt];
+        const uRaw = [0, 0, 0];
+        for (let i = 0; i < 3; i++) {
+          const a = wnArr[i]**2 * e[i] + kiArr[i] * integNext[i] + 2 * zeta * wnArr[i] * (qd_ref[i] - qd[i]);
+          uRaw[i] = Mq[i] * a + ug[i];
+        }
+        uRaw[0] += P.F_c * Math.tanh((qd_ref[0] + wnArr[0] * e[0]) / 0.005);
+
+        // Physical lateral torque limit + per-axis conditional anti-windup
+        const uLim = [uMax[0], uMax[1], uMax[2] * sinTh];
+        for (let i = 0; i < 3; i++) {
+          u[i] = clamp(uRaw[i], -uLim[i], uLim[i]);
+          if (u[i] === uRaw[i] || e[i] * uRaw[i] < 0) sim.integ[i] = integNext[i];
+        }
+      }
+
+      sim.x = rk4Step(sim.x, dt, u, cf.F, F_ext, sim.rLocked);
+    }
+
+    const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
+    sim.lastZone = zoneStatus(sim.scene, pTip);
+    sim.trail.push(pTip);
+    if (sim.trail.length > 90) sim.trail.shift();
+
+    const pRef = tipPos(sim.q_ref[0], sim.q_ref[1], sim.q_ref[2]);
+    sim.errHist.push(vNorm(vSub(pTip, pRef)) * 1000);
+    if (sim.errHist.length > 100) sim.errHist.shift();
+  }
+
+  // =========================================================================
+  // 5. Theme Helper
+  // =========================================================================
+  function getTheme() {
+    const isLight = document.documentElement.classList.contains("light") ||
+      (!document.documentElement.classList.contains("dark") && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+    return {
+      isLight,
+      bg3d: isLight ? "#f4f6f9" : "#11161d",
+      grid: isLight ? "rgba(15,23,42,0.10)" : "rgba(255,255,255,0.08)",
+      wall: isLight ? "rgba(100,116,139,0.16)" : "rgba(148,163,184,0.15)",
+      wallEdge: isLight ? "rgba(71,85,105,0.45)" : "rgba(203,213,225,0.35)",
+      muted: isLight ? "#475569" : "#94a3b8",
+      primary: isLight ? "#2563eb" : "#3b82f6",
+    };
+  }
+
+  function resizeCanvas(canvas) {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    return { w, h, dpr };
+  }
+
+  // =========================================================================
+  // 6. 3D Scene Renderer
+  // =========================================================================
+  const c3d = document.getElementById("canvas-3d");
+  const ctx3d = c3d.getContext("2d");
+  const orbit = { yaw: -0.95, pitch: 0.38, dist: 0.44, target: [0.06, -0.03, 0.07] };
+
+  function makeOrbitProj(w, h) {
+    const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
+    const cy = Math.cos(orbit.yaw), sy = Math.sin(orbit.yaw);
+    const camPos = [
+      orbit.target[0] + orbit.dist * cp * cy,
+      orbit.target[1] + orbit.dist * cp * sy,
+      orbit.target[2] - orbit.dist * sp,
+    ];
+    const fwd = vUnit(vSub(orbit.target, camPos));
+    const right = vUnit(vCross(fwd, [0, 0, -1]));
+    const up = vCross(right, fwd);
+    const f = Math.min(w, h) * 1.15;
+    return {
+      f,
+      project(p) {
+        const d = vSub(p, camPos);
+        const zc = vDot(d, fwd);
+        if (zc < 0.02) return null;
+        return { x: w * 0.5 + (vDot(d, right) / zc) * f, y: h * 0.5 - (vDot(d, up) / zc) * f, z: zc };
+      },
+    };
+  }
+
+  function sampleEllipsoidPoints(st) {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const u = (i / 10) * Math.PI * 2;
+      for (let j = 1; j < 7; j++) {
+        const v = (j / 7) * Math.PI;
+        pts.push([
+          st.a[0] + st.b[0] * Math.cos(u) * Math.sin(v),
+          st.a[1] + st.b[1] * Math.sin(u) * Math.sin(v),
+          st.a[2] + st.b[2] * Math.cos(v),
+        ]);
+      }
+    }
+    return pts;
+  }
+
+  function draw3DScene() {
+    const { w, h, dpr } = resizeCanvas(c3d);
+    const th = getTheme();
+    ctx3d.save();
+    ctx3d.scale(dpr, dpr);
+    ctx3d.fillStyle = th.bg3d;
+    ctx3d.fillRect(0, 0, w, h);
+
+    const proj = makeOrbitProj(w, h);
+
+    // Abdominal wall plane z = 0
+    const wallPts = [[-0.12, -0.16, 0], [0.24, -0.16, 0], [0.24, 0.14, 0], [-0.12, 0.14, 0]]
+      .map(p => proj.project(p)).filter(Boolean);
+    if (wallPts.length === 4) {
+      ctx3d.beginPath();
+      ctx3d.moveTo(wallPts[0].x, wallPts[0].y);
+      for (let i = 1; i < 4; i++) ctx3d.lineTo(wallPts[i].x, wallPts[i].y);
+      ctx3d.closePath();
+      ctx3d.fillStyle = th.wall;
+      ctx3d.fill();
+      ctx3d.strokeStyle = th.wallEdge;
+      ctx3d.lineWidth = 1;
+      ctx3d.stroke();
+    }
+
+    // Floor grid z = 0.20
+    ctx3d.strokeStyle = th.grid;
+    ctx3d.lineWidth = 1;
+    for (let x = -0.05; x <= 0.25; x += 0.05) {
+      const a = proj.project([x, -0.15, 0.20]), b = proj.project([x, 0.10, 0.20]);
+      if (a && b) { ctx3d.beginPath(); ctx3d.moveTo(a.x, a.y); ctx3d.lineTo(b.x, b.y); ctx3d.stroke(); }
+    }
+    for (let y = -0.15; y <= 0.10; y += 0.05) {
+      const a = proj.project([-0.05, y, 0.20]), b = proj.project([0.25, y, 0.20]);
+      if (a && b) { ctx3d.beginPath(); ctx3d.moveTo(a.x, a.y); ctx3d.lineTo(b.x, b.y); ctx3d.stroke(); }
+    }
+
+    const drawables = [];
+    for (const st of sim.scene) {
+      if (st.kind === "ellipsoid") {
+        const pts = sampleEllipsoidPoints(st).map(p => proj.project(p)).filter(Boolean);
+        const c = proj.project(st.a);
+        if (!c || pts.length < 4) continue;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+        }
+        const ex = 0.5*(minX+maxX), ey = 0.5*(minY+maxY);
+        const rx = Math.max(8, 0.5*(maxX-minX)), ry = Math.max(6, 0.5*(maxY-minY));
+        drawables.push({
+          z: c.z,
+          draw() {
+            const grad = ctx3d.createRadialGradient(ex - rx*0.25, ey - ry*0.25, rx*0.1, ex, ey, Math.max(rx, ry));
+            grad.addColorStop(0, st.hi);
+            grad.addColorStop(1, st.color);
+            ctx3d.beginPath();
+            ctx3d.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+            ctx3d.fillStyle = grad;
+            ctx3d.globalAlpha = 0.78;
+            ctx3d.fill();
+            ctx3d.globalAlpha = 1;
+            ctx3d.strokeStyle = "rgba(0,0,0,0.22)";
+            ctx3d.lineWidth = 1;
+            ctx3d.stroke();
+          },
+        });
+      } else {
+        const pa = proj.project(st.a), pb = proj.project(st.b);
+        if (!pa || !pb) continue;
+        const zm = 0.5 * (pa.z + pb.z);
+        const radPx = Math.max(3, (st.r / zm) * proj.f);
+        drawables.push({
+          z: zm,
+          draw() {
+            if (sim.governorOn) {
+              ctx3d.beginPath();
+              ctx3d.moveTo(pa.x, pa.y); ctx3d.lineTo(pb.x, pb.y);
+              ctx3d.lineCap = "round";
+              ctx3d.strokeStyle = "rgba(239, 68, 68, 0.16)";
+              ctx3d.lineWidth = radPx * 2 + (st.red / zm) * proj.f * 2;
+              ctx3d.stroke();
+            }
+            ctx3d.beginPath();
+            ctx3d.moveTo(pa.x, pa.y); ctx3d.lineTo(pb.x, pb.y);
+            ctx3d.lineCap = "round";
+            ctx3d.strokeStyle = st.color;
+            ctx3d.lineWidth = radPx * 2;
+            ctx3d.stroke();
+            ctx3d.strokeStyle = st.hi;
+            ctx3d.lineWidth = radPx * 0.7;
+            ctx3d.stroke();
+          },
+        });
+      }
+    }
+    drawables.sort((a, b) => b.z - a.z);
+    for (const d of drawables) d.draw();
+
+    // Tip trail
+    if (sim.trail.length > 2) {
+      ctx3d.beginPath();
+      let started = false;
+      for (const pt of sim.trail) {
+        const p2 = proj.project(pt);
+        if (!p2) continue;
+        if (!started) { ctx3d.moveTo(p2.x, p2.y); started = true; }
+        else ctx3d.lineTo(p2.x, p2.y);
+      }
+      ctx3d.strokeStyle = "rgba(59, 130, 246, 0.55)";
+      ctx3d.lineWidth = 1.6;
+      ctx3d.stroke();
+    }
+
+    // Target goal marker
+    const g2 = proj.project(tipPos(sim.q_goal[0], sim.q_goal[1], sim.q_goal[2]));
+    if (g2) {
+      ctx3d.beginPath();
+      ctx3d.arc(g2.x, g2.y, 5, 0, Math.PI * 2);
+      ctx3d.strokeStyle = "#f59e0b";
+      ctx3d.lineWidth = 2;
+      ctx3d.stroke();
+    }
+
+    // View frustum (guarded against vd parallel to +z)
+    const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
+    const pHandle = handlePos(sim.x[0], sim.x[1], sim.x[2]);
+    const vd = viewDir(sim.x[1], sim.x[2], sim.psi, sim.bevelDeg);
+    const { er } = basis(sim.x[1], sim.x[2]);
+    const refAxis = Math.abs(vd[2]) > 0.95 ? [1, 0, 0] : [0, 0, 1];
+    const vRight = vUnit(vCross(vd, refAxis));
+    const vUp = vUnit(vCross(vRight, vd));
+    const frustLen = 0.085, frustRad = frustLen * Math.tan((P.fov_deg * 0.5) * Math.PI / 180);
+    const tip2 = proj.project(pTip);
+    const ringPts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      ringPts.push(proj.project(vAdd(
+        vAdd(pTip, vScale(vd, frustLen)),
+        vAdd(vScale(vRight, frustRad * Math.cos(a)), vScale(vUp, frustRad * Math.sin(a)))
+      )));
+    }
+    if (tip2 && ringPts.every(Boolean)) {
+      ctx3d.beginPath();
+      ctx3d.moveTo(ringPts[0].x, ringPts[0].y);
+      for (let i = 1; i < ringPts.length; i++) ctx3d.lineTo(ringPts[i].x, ringPts[i].y);
+      ctx3d.closePath();
+      ctx3d.fillStyle = "rgba(56, 189, 248, 0.11)";
+      ctx3d.fill();
+      ctx3d.strokeStyle = "rgba(56, 189, 248, 0.55)";
+      ctx3d.lineWidth = 1;
+      ctx3d.stroke();
+      for (let i = 0; i < ringPts.length; i += 4) {
+        ctx3d.beginPath(); ctx3d.moveTo(tip2.x, tip2.y); ctx3d.lineTo(ringPts[i].x, ringPts[i].y); ctx3d.stroke();
+      }
+    }
+
+    // Scope shaft + proximal camera head
+    const h2 = proj.project(pHandle);
+    const piv2 = proj.project([0, 0, 0]);
+    if (h2 && tip2) {
+      ctx3d.beginPath();
+      ctx3d.moveTo(h2.x, h2.y); ctx3d.lineTo(tip2.x, tip2.y);
+      ctx3d.lineCap = "round";
+      ctx3d.strokeStyle = th.isLight ? "#334155" : "#cbd5e1";
+      ctx3d.lineWidth = 5;
+      ctx3d.stroke();
+      ctx3d.strokeStyle = th.isLight ? "#94a3b8" : "#f8fafc";
+      ctx3d.lineWidth = 1.6;
+      ctx3d.stroke();
+
+      ctx3d.beginPath();
+      ctx3d.arc(h2.x, h2.y, 9, 0, Math.PI * 2);
+      ctx3d.fillStyle = "#1e293b";
+      ctx3d.fill();
+      ctx3d.strokeStyle = "#38bdf8";
+      ctx3d.lineWidth = 2;
+      ctx3d.stroke();
+    }
+
+    // Center of mass dot
+    const scVal = s_c(sim.x[0]);
+    const com2 = proj.project(vScale(er, scVal));
+    if (com2) {
+      ctx3d.beginPath();
+      ctx3d.arc(com2.x, com2.y, 4, 0, Math.PI * 2);
+      ctx3d.fillStyle = "#f97316";
+      ctx3d.fill();
+    }
+
+    // Trocar pivot ring
+    if (piv2) {
+      ctx3d.beginPath();
+      ctx3d.arc(piv2.x, piv2.y, 7, 0, Math.PI * 2);
+      ctx3d.fillStyle = th.isLight ? "#ffffff" : "#0f172a";
+      ctx3d.fill();
+      ctx3d.strokeStyle = "#f59e0b";
+      ctx3d.lineWidth = 2.5;
+      ctx3d.stroke();
+    }
+
+    // Tip marker & active bump arrow
+    if (tip2) {
+      const zCol = sim.lastZone.worst === "red" ? "#ef4444" : sim.lastZone.worst === "yellow" ? "#eab308" : "#22c55e";
+      ctx3d.beginPath();
+      ctx3d.arc(tip2.x, tip2.y, 5, 0, Math.PI * 2);
+      ctx3d.fillStyle = zCol;
+      ctx3d.fill();
+      ctx3d.strokeStyle = "#ffffff";
+      ctx3d.lineWidth = 1.5;
+      ctx3d.stroke();
+
+      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01) {
+        const e2 = proj.project(vAdd(pTip, vScale(sim.bump.vec3, 0.035)));
+        if (e2) {
+          ctx3d.beginPath();
+          ctx3d.moveTo(tip2.x, tip2.y); ctx3d.lineTo(e2.x, e2.y);
+          ctx3d.strokeStyle = "#ef4444";
+          ctx3d.lineWidth = 3;
+          ctx3d.stroke();
+        }
+      }
+    }
+
+    ctx3d.fillStyle = th.muted;
+    ctx3d.font = "11px ui-sans-serif, system-ui, sans-serif";
+    ctx3d.fillText(`Trocar Fulcrum (z=0) · Orange dot = CoM (${scVal < 0 ? "outside" : "inside"} patient)`, 10, 18);
+    ctx3d.restore();
+  }
+
+  // =========================================================================
+  // 7. Laparoscope Camera View Renderer (70° FOV)
+  // =========================================================================
+  const cCam = document.getElementById("canvas-cam");
+  const ctxCam = cCam.getContext("2d");
+
+  function drawCameraView() {
+    const { w, h, dpr } = resizeCanvas(cCam);
+    const th = getTheme();
+    ctxCam.save();
+    ctxCam.scale(dpr, dpr);
+    ctxCam.fillStyle = th.isLight ? "#e2e8f0" : "#0b0f14";
+    ctxCam.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5, cy = h * 0.5;
+    const R = Math.min(w, h) * 0.44;
+    const zCol = sim.lastZone.worst === "red" ? "#ef4444" : sim.lastZone.worst === "yellow" ? "#eab308" : "#22c55e";
+
+    ctxCam.save();
+    ctxCam.beginPath();
+    ctxCam.arc(cx, cy, R, 0, Math.PI * 2);
+    ctxCam.clip();
+
+    const bgGrad = ctxCam.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+    bgGrad.addColorStop(0, "#4a252a");
+    bgGrad.addColorStop(0.65, "#2b1418");
+    bgGrad.addColorStop(1, "#120709");
+    ctxCam.fillStyle = bgGrad;
+    ctxCam.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+    const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
+    const fwd = vUnit(viewDir(sim.x[1], sim.x[2], sim.psi, sim.bevelDeg));
+    const { et, ep } = basis(sim.x[1], sim.x[2]);
+    const cp = Math.cos(sim.psi), sp = Math.sin(sim.psi);
+    const rawUp = [cp * et[0] + sp * ep[0], cp * et[1] + sp * ep[1], cp * et[2] + sp * ep[2]];
+    const camRight = vUnit(vCross(fwd, rawUp));
+    const camUp = vUnit(vCross(camRight, fwd));
+    const f = R / Math.tan((P.fov_deg * 0.5) * Math.PI / 180);
+
+    function projCam(p) {
+      const d = vSub(p, pTip);
+      const zc = vDot(d, fwd);
+      if (zc < 0.008) return null;
+      return { x: cx + (vDot(d, camRight) / zc) * f, y: cy - (vDot(d, camUp) / zc) * f, z: zc };
+    }
+
+    const items = [];
+    for (const st of sim.scene) {
+      const distMm = structDist(st, pTip) * 1000;
+      if (st.kind === "ellipsoid") {
+        const pts = sampleEllipsoidPoints(st).map(projCam).filter(Boolean);
+        const c2 = projCam(st.a);
+        if (!c2 && pts.length < 4) continue;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, zSum = 0;
+        const all = c2 ? [c2, ...pts] : pts;
+        for (const p of all) {
+          if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+          zSum += p.z;
+        }
+        const zAvg = zSum / all.length;
+        const ex = 0.5*(minX+maxX), ey = 0.5*(minY+maxY);
+        const rx = Math.max(8, 0.5*(maxX-minX)), ry = Math.max(8, 0.5*(maxY-minY));
+        items.push({
+          z: zAvg, st, distMm, labelPt: { x: ex, y: ey },
+          draw() {
+            const illum = clamp(1.15 - zAvg * 4.0, 0.35, 1.0);
+            const grad = ctxCam.createRadialGradient(ex - rx*0.2, ey - ry*0.2, rx*0.08, ex, ey, Math.max(rx, ry));
+            grad.addColorStop(0, st.hi);
+            grad.addColorStop(1, st.color);
+            ctxCam.save();
+            ctxCam.globalAlpha = illum;
+            ctxCam.beginPath();
+            ctxCam.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+            ctxCam.fillStyle = grad;
+            ctxCam.fill();
+            ctxCam.beginPath();
+            ctxCam.ellipse(ex - rx*0.25, ey - ry*0.25, rx*0.25, ry*0.16, -0.4, 0, Math.PI * 2);
+            ctxCam.fillStyle = "rgba(255,255,255,0.18)";
+            ctxCam.fill();
+            ctxCam.restore();
+          },
+        });
+      } else {
+        const pa = projCam(st.a), pb = projCam(st.b);
+        if (!pa || !pb) continue;
+        const zm = 0.5 * (pa.z + pb.z);
+        const radPx = Math.max(4, (st.r / zm) * f);
+        items.push({
+          z: zm, st, distMm, labelPt: { x: 0.5*(pa.x+pb.x), y: 0.5*(pa.y+pb.y) },
+          draw() {
+            ctxCam.save();
+            ctxCam.lineCap = "round";
+            ctxCam.beginPath();
+            ctxCam.moveTo(pa.x, pa.y); ctxCam.lineTo(pb.x, pb.y);
+            ctxCam.strokeStyle = st.color;
+            ctxCam.lineWidth = radPx * 2;
+            ctxCam.stroke();
+            ctxCam.strokeStyle = st.hi;
+            ctxCam.lineWidth = radPx * 0.65;
+            ctxCam.stroke();
+            ctxCam.restore();
+          },
+        });
+      }
+    }
+    items.sort((a, b) => b.z - a.z);
+    for (const it of items) it.draw();
+
+    if (sim.hudOn) {
+      ctxCam.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      for (const it of items) {
+        const lx = it.labelPt.x, ly = it.labelPt.y;
+        if (Math.hypot(lx - cx, ly - cy) > R * 0.88) continue;
+        const txt = `${it.st.name} ${it.distMm.toFixed(0)}mm`;
+        const tw = ctxCam.measureText(txt).width;
+        ctxCam.fillStyle = "rgba(0,0,0,0.62)";
+        ctxCam.fillRect(lx - tw/2 - 4, ly - 9, tw + 8, 16);
+        ctxCam.strokeStyle = it.st.hi;
+        ctxCam.lineWidth = 1;
+        ctxCam.strokeRect(lx - tw/2 - 4, ly - 9, tw + 8, 16);
+        ctxCam.fillStyle = "#f8fafc";
+        ctxCam.textAlign = "center";
+        ctxCam.fillText(txt, lx, ly + 3);
+      }
+      ctxCam.textAlign = "left";
+    }
+
+    ctxCam.strokeStyle = "rgba(255,255,255,0.45)";
+    ctxCam.lineWidth = 1;
+    ctxCam.beginPath();
+    ctxCam.moveTo(cx - 10, cy); ctxCam.lineTo(cx - 3, cy);
+    ctxCam.moveTo(cx + 3, cy); ctxCam.lineTo(cx + 10, cy);
+    ctxCam.moveTo(cx, cy - 10); ctxCam.lineTo(cx, cy - 3);
+    ctxCam.moveTo(cx, cy + 3); ctxCam.lineTo(cx, cy + 10);
+    ctxCam.stroke();
+
+    const vig = ctxCam.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.72)");
+    ctxCam.fillStyle = vig;
+    ctxCam.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctxCam.restore();
+
+    ctxCam.beginPath();
+    ctxCam.arc(cx, cy, R, 0, Math.PI * 2);
+    ctxCam.strokeStyle = zCol;
+    ctxCam.lineWidth = sim.lastZone.worst === "green" ? 3 : 5;
+    ctxCam.stroke();
+
+    ctxCam.fillStyle = th.muted;
+    ctxCam.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctxCam.fillText(`${sim.bevelDeg}° SCOPE · ROLL ${(sim.psi * 180 / Math.PI).toFixed(0)}°`, 10, 18);
+    if (!sim.controllerOn) {
+      ctxCam.fillStyle = "#ef4444";
+      ctxCam.fillText(`OPEN-LOOP (${sim.rLocked ? "r LOCKED" : "r FREE"})`, 10, h - 10);
+    } else if (sim.lastZone.worst === "red" && sim.governorOn) {
+      ctxCam.fillStyle = "#ef4444";
+      ctxCam.fillText(`INWARD HALT: ${sim.lastZone.name.toUpperCase()} (RETREAT ALLOWED)`, 10, h - 10);
+    } else if (sim.lastContact.mag > 0.01) {
+      ctxCam.fillStyle = "#ef4444";
+      ctxCam.fillText(`CONTACT: ${sim.lastContact.hitName} (${sim.lastContact.mag.toFixed(2)} N)`, 10, h - 10);
+    }
+    ctxCam.restore();
+  }
+
+  // =========================================================================
+  // 8. Sparkline & Telemetry
+  // =========================================================================
+  const cSpark = document.getElementById("canvas-spark");
+  const ctxSpark = cSpark.getContext("2d");
+
+  function drawSpark() {
+    const { w, h, dpr } = resizeCanvas(cSpark);
+    const th = getTheme();
+    ctxSpark.save();
+    ctxSpark.scale(dpr, dpr);
+    ctxSpark.clearRect(0, 0, w, h);
+    if (sim.errHist.length > 1) {
+      const maxE = Math.max(5, ...sim.errHist);
+      ctxSpark.beginPath();
+      sim.errHist.forEach((v, i) => {
+        const x = (i / (sim.errHist.length - 1)) * w;
+        const y = h - 3 - (v / maxE) * (h - 6);
+        if (i === 0) ctxSpark.moveTo(x, y); else ctxSpark.lineTo(x, y);
+      });
+      ctxSpark.strokeStyle = th.primary;
+      ctxSpark.lineWidth = 1.6;
+      ctxSpark.stroke();
+    }
+    ctxSpark.restore();
+  }
+
+  function updateTelemetry() {
+    const [r, th, ph] = sim.x;
+    document.getElementById("tel-r").textContent = `${(r*100).toFixed(1)} cm · ${(inertia(r)*1e3).toFixed(1)} g·m²`;
+    document.getElementById("tel-ang").textContent = `${(th*180/Math.PI).toFixed(1)}° / ${(ph*180/Math.PI).toFixed(0)}°`;
+
+    const clMm = sim.lastZone.clear * 1000;
+    document.getElementById("tel-clear").textContent = `${sim.lastZone.name.split(" ")[0]} ${clMm >= 0 ? "+" : ""}${clMm.toFixed(1)} mm`;
+
+    const fEl = document.getElementById("tel-force");
+    fEl.textContent = `${sim.lastContact.mag.toFixed(2)} N`;
+    fEl.style.color = sim.lastContact.mag > 0.01 ? "#ef4444" : "";
+
+    document.getElementById("tel-err").textContent = `${(sim.errHist[sim.errHist.length - 1] || 0).toFixed(1)} mm`;
+
+    const keff = P.k_w + M_tot * P.g * s_c(r) * Math.cos(th);
+    const kb = document.getElementById("keff-badge");
+    kb.textContent = `r-locked k_eff = ${keff.toFixed(2)} N·m/rad (${keff < 0 ? "tilt unstable" : "tilt stable"})`;
+    kb.style.color = keff < 0 ? "#f59e0b" : "#22c55e";
+
+    const zp = document.getElementById("zone-pill");
+    if (sim.lastZone.worst === "red") {
+      zp.textContent = `RED · ${sim.lastZone.name.toUpperCase()}`;
+      zp.style.background = "rgba(239,68,68,0.18)"; zp.style.color = "#ef4444";
+    } else if (sim.lastZone.worst === "yellow") {
+      zp.textContent = `YELLOW · ${sim.lastZone.name.toUpperCase()}`;
+      zp.style.background = "rgba(234,179,8,0.18)"; zp.style.color = "#eab308";
+    } else {
+      zp.textContent = "GREEN · SAFE";
+      zp.style.background = "rgba(34,197,94,0.18)"; zp.style.color = "#22c55e";
+    }
+    document.getElementById("bump-status").textContent = sim.bump.label;
+  }
+
+  // =========================================================================
+  // 9. Controls & Interaction
+  // =========================================================================
+  function syncButtons() {
+    const bc = document.getElementById("btn-ctrl");
+    bc.textContent = `PID Controller: ${sim.controllerOn ? "ON" : "OFF"}`;
+    bc.className = `btn ${sim.controllerOn ? "btn-primary" : "btn-danger"}`;
+
+    const br = document.getElementById("btn-rlock");
+    br.textContent = `Depth r: ${sim.rLocked ? "Locked" : "Free"}`;
+    br.className = `btn ${sim.rLocked ? "btn-primary" : ""}`;
+
+    const bg = document.getElementById("btn-gov");
+    bg.textContent = `Safety Governor: ${sim.governorOn ? "ON" : "OFF"}`;
+    bg.className = `btn ${sim.governorOn ? "btn-success" : ""}`;
+
+    document.getElementById("btn-bevel").textContent = `Scope: ${sim.bevelDeg}°`;
+    document.getElementById("btn-hud").textContent = `Organ HUD: ${sim.hudOn ? "ON" : "OFF"}`;
+
+    document.getElementById("btn-mode-orbit").className = `btn btn-sm ${sim.dragMode === "orbit" ? "btn-primary" : ""}`;
+    document.getElementById("btn-mode-bump").className = `btn btn-sm ${sim.dragMode === "bump" ? "btn-danger" : ""}`;
+  }
+
+  function setGoalSliders(r, th, ph) {
+    sim.q_goal = [r, th, ph];
+    document.getElementById("sl-r").value = r;
+    document.getElementById("sl-th").value = th;
+    document.getElementById("sl-ph").value = ph;
+    document.getElementById("lbl-r").textContent = `${(r*100).toFixed(1)} cm`;
+    document.getElementById("lbl-th").textContent = `${(th*180/Math.PI).toFixed(0)}°`;
+    document.getElementById("lbl-ph").textContent = `${(ph*180/Math.PI).toFixed(0)}°`;
+  }
+
+  document.getElementById("btn-ctrl").addEventListener("click", () => {
+    sim.controllerOn = !sim.controllerOn;
+    if (sim.controllerOn) { sim.q_ref = sim.x.slice(0, 3); sim.integ = [0, 0, 0]; }
+    syncButtons();
+  });
+  document.getElementById("btn-rlock").addEventListener("click", () => { sim.rLocked = !sim.rLocked; syncButtons(); });
+  document.getElementById("btn-gov").addEventListener("click", () => { sim.governorOn = !sim.governorOn; syncButtons(); });
+  document.getElementById("btn-bevel").addEventListener("click", () => { sim.bevelDeg = sim.bevelDeg === 30 ? 0 : 30; syncButtons(); });
+  document.getElementById("btn-hud").addEventListener("click", () => { sim.hudOn = !sim.hudOn; syncButtons(); });
+  document.getElementById("btn-mode-orbit").addEventListener("click", () => { sim.dragMode = "orbit"; syncButtons(); });
+  document.getElementById("btn-mode-bump").addEventListener("click", () => { sim.dragMode = "bump"; syncButtons(); });
+
+  document.getElementById("btn-reset").addEventListener("click", () => {
+    sim.x = [0.105, 0.66, -0.61, 0, 0, 0];
+    sim.q_ref = [0.105, 0.66, -0.61];
+    sim.integ = [0, 0, 0];
+    sim.trail = [];
+    sim.errHist = [];
+    setGoalSliders(0.105, 0.66, -0.61);
+  });
+
+  document.getElementById("sl-r").addEventListener("input", (e) => {
+    const v = parseFloat(e.target.value); sim.q_goal[0] = v;
+    document.getElementById("lbl-r").textContent = `${(v*100).toFixed(1)} cm`;
+  });
+  document.getElementById("sl-th").addEventListener("input", (e) => {
+    const v = parseFloat(e.target.value); sim.q_goal[1] = v;
+    document.getElementById("lbl-th").textContent = `${(v*180/Math.PI).toFixed(0)}°`;
+  });
+  document.getElementById("sl-ph").addEventListener("input", (e) => {
+    const v = parseFloat(e.target.value); sim.q_goal[2] = v;
+    document.getElementById("lbl-ph").textContent = `${(v*180/Math.PI).toFixed(0)}°`;
+  });
+  document.getElementById("sl-psi").addEventListener("input", (e) => {
+    sim.psi = parseFloat(e.target.value);
+    document.getElementById("lbl-psi").textContent = `${(sim.psi*180/Math.PI).toFixed(0)}°`;
+  });
+  document.getElementById("sl-wn").addEventListener("input", (e) => {
+    sim.wn = parseFloat(e.target.value);
+    document.getElementById("lbl-wn").textContent = `${sim.wn.toFixed(1)} rad/s`;
+  });
+  document.getElementById("sl-zs").addEventListener("input", (e) => {
+    sim.zoneScale = parseFloat(e.target.value);
+    sim.scene = makeScene(sim.zoneScale);
+    document.getElementById("lbl-zs").textContent = `×${sim.zoneScale.toFixed(2)}`;
+  });
+
+  // Exact bump forces matching labels & paper Fig. 5
+  document.querySelectorAll(".bump-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.bump;
+      const rNow = sim.x[0];
+      const { er, et, ep } = basis(sim.x[1], sim.x[2]);
+      if (kind === "lat_pos") {
+        sim.bump = { force: [0, 1.0 * rNow, 0], timer: 0.25, label: "Lateral +1.0 N", vec3: et };
+      } else if (kind === "lat_neg") {
+        sim.bump = { force: [0, -1.0 * rNow, 0], timer: 0.25, label: "Lateral −1.0 N", vec3: vScale(et, -1) };
+      } else if (kind === "tilt") {
+        sim.bump = { force: [0, 0.20, 0], timer: 0.05, label: "Tilt 0.20 N·m (50 ms)", vec3: et };
+      } else if (kind === "axial_in") {
+        sim.bump = { force: [2.0, 0, 0], timer: 0.30, label: "Axial +2.0 N", vec3: er };
+      } else if (kind === "axial_out") {
+        sim.bump = { force: [-2.0, 0, 0], timer: 0.30, label: "Axial −2.0 N", vec3: vScale(er, -1) };
+      } else if (kind === "random") {
+        const fr = (Math.random() - 0.5) * 4.0;
+        const ft = (Math.random() - 0.5) * 0.40;
+        const fp = (Math.random() - 0.5) * 0.25;
+        sim.bump = { force: [fr, ft, fp], timer: 0.20, label: "Random Jolt!", vec3: vUnit(vAdd(vScale(er, fr*0.2), vAdd(vScale(et, ft*4), vScale(ep, fp*4)))) };
+      }
+    });
+  });
+
+  document.querySelectorAll(".preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const pr = btn.dataset.preset;
+      if (pr === "gb") {
+        setGoalSliders(0.105, 0.66, -0.61);
+      } else if (pr === "cbd") {
+        const [r, th, ph] = toSpherical([0.045, -0.032, 0.168]);
+        setGoalSliders(clamp(r, 0.04, 0.22), clamp(th, 0.08, 0.85), ph);
+      } else if (pr === "shallow") {
+        sim.rLocked = true; syncButtons();
+        setGoalSliders(0.08, 0.35, -0.5);
+      } else if (pr === "deep") {
+        sim.rLocked = true; syncButtons();
+        setGoalSliders(0.18, 0.42, -0.55);
+      }
+    });
+  });
+
+  let dragging = false, lastX = 0, lastY = 0;
+  c3d.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; c3d.setPointerCapture(e.pointerId); });
+  c3d.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    if (sim.dragMode === "orbit" && !e.shiftKey) {
+      orbit.yaw += dx * 0.008;
+      orbit.pitch = clamp(orbit.pitch + dy * 0.008, -1.2, 1.2);
+    } else {
+      sim.dragBumpForce = [dy * 0.10, dy * 0.012, dx * 0.012];
+      sim.bump.label = "Dragging Scope";
+      sim.bump.vec3 = vUnit([dx, dy, 0]);
+    }
+  });
+  const endDrag = () => { dragging = false; sim.dragBumpForce = [0, 0, 0]; if (sim.bump.timer === 0) sim.bump.label = "Idle"; };
+  c3d.addEventListener("pointerup", endDrag);
+  c3d.addEventListener("pointercancel", endDrag);
+  c3d.addEventListener("wheel", (e) => { e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + e.deltaY * 0.001), 0.22, 0.85); }, { passive: false });
+
+  window.addEventListener("themechange", () => { draw3DScene(); drawCameraView(); drawSpark(); });
+
+  syncButtons();
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    stepSim(dt);
+    draw3DScene();
+    drawCameraView();
+    drawSpark();
+    updateTelemetry();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
