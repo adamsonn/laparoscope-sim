@@ -144,6 +144,183 @@
     .tel-val { font-size: 14px; font-weight: 700; }
     .divider { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
     .spark-wrap { height: 32px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+
+    /* Dual-Thumb Mobile Gamepad (Left: Depth Scroll Wheel, Right: Force Joystick) */
+    .gamepad-card {
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 14px;
+      align-items: center;
+    }
+    .thumb-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .thumb-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      text-align: center;
+    }
+    .thumb-readout {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    /* Knurled Vertical Scroll Wheel for Depth */
+    .wheel-track {
+      position: relative;
+      width: 68px;
+      height: 156px;
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(15,23,42,0.55), rgba(30,41,59,0.85), rgba(15,23,42,0.55));
+      border: 1.5px solid var(--border);
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: ns-resize;
+      box-shadow: inset 0 4px 12px rgba(0,0,0,0.45);
+    }
+    html.light .wheel-track {
+      background: linear-gradient(180deg, #cbd5e1, #e2e8f0, #cbd5e1);
+      box-shadow: inset 0 3px 8px rgba(15,23,42,0.18);
+    }
+    .wheel-ridges {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        rgba(255,255,255,0.16) 0px,
+        rgba(255,255,255,0.16) 2px,
+        rgba(0,0,0,0.22) 2px,
+        rgba(0,0,0,0.22) 10px
+      );
+      pointer-events: none;
+    }
+    .wheel-crit {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: rgba(245, 158, 11, 0.85);
+      pointer-events: none;
+    }
+    .wheel-thumb {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--primary);
+      border: 2px solid rgba(255,255,255,0.75);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      transform: translateY(-50%);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    /* 2D Analog Force Joystick */
+    .joy-base {
+      position: relative;
+      width: 156px;
+      height: 156px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 50%, rgba(59,130,246,0.12), rgba(15,23,42,0.65));
+      border: 1.5px solid var(--border);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+      box-shadow: inset 0 4px 14px rgba(0,0,0,0.45);
+    }
+    html.light .joy-base {
+      background: radial-gradient(circle at 50% 50%, rgba(37,99,235,0.08), #e2e8f0);
+      box-shadow: inset 0 3px 10px rgba(15,23,42,0.16);
+    }
+    .joy-base:active { cursor: grabbing; }
+    .joy-ring {
+      position: absolute;
+      inset: 22%;
+      border-radius: 50%;
+      border: 1px dashed rgba(148,163,184,0.4);
+      pointer-events: none;
+    }
+    .joy-cross-h, .joy-cross-v {
+      position: absolute;
+      background: rgba(148,163,184,0.28);
+      pointer-events: none;
+    }
+    .joy-cross-h { left: 10%; right: 10%; top: 50%; height: 1px; }
+    .joy-cross-v { top: 10%; bottom: 10%; left: 50%; width: 1px; }
+    .joy-vec {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .joy-puck {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #f87171, #dc2626);
+      border: 2px solid rgba(255,255,255,0.85);
+      box-shadow: 0 4px 12px rgba(220,38,38,0.45);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .gamepad-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+      max-width: 190px;
+    }
+    .gamepad-hint {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    @media (max-width: 640px) {
+      .gamepad-card {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        padding: 10px 10px 12px;
+      }
+      .gamepad-center {
+        grid-column: 1 / -1;
+        order: -1;
+        max-width: none;
+        flex-direction: row;
+        justify-content: space-between;
+        width: 100%;
+        padding-bottom: 4px;
+        border-bottom: 1px solid var(--border);
+      }
+      .wheel-track { width: 64px; height: 140px; }
+      .joy-base { width: 140px; height: 140px; }
+      .joy-puck { width: 46px; height: 46px; }
+    }
   </style>
 </head>
 <body>
@@ -203,6 +380,44 @@
         <div class="canvas-box cam-box">
           <canvas id="canvas-cam"></canvas>
         </div>
+      </div>
+    </div>
+
+    <!-- Dual-Thumb Interactive Gamepad (Left: Depth Scroll Wheel, Right: Force Joystick) -->
+    <div class="card gamepad-card">
+      <div class="thumb-col">
+        <div class="thumb-title">Left Thumb · Depth Scroll</div>
+        <div id="depth-wheel" class="wheel-track" aria-label="Depth scroll wheel">
+          <div id="wheel-ridges" class="wheel-ridges"></div>
+          <div id="wheel-crit" class="wheel-crit" title="12.6 cm r-locked stability threshold"></div>
+          <div id="wheel-thumb" class="wheel-thumb mono">10.5</div>
+        </div>
+        <div class="thumb-readout mono" id="wheel-readout">r = 10.5 cm (in/out)</div>
+      </div>
+
+      <div class="gamepad-center">
+        <div class="sec-title">Dual-Thumb Controls</div>
+        <div class="gamepad-hint">
+          Use both thumbs at once: scroll depth on the left, push/bump the scope in any direction with the joystick on the right.
+        </div>
+        <div class="row" style="justify-content:center;">
+          <button id="btn-gp-ctrl" class="btn btn-sm btn-primary">PID: ON</button>
+          <button id="btn-gp-gov" class="btn btn-sm btn-success">Safety: ON</button>
+        </div>
+      </div>
+
+      <div class="thumb-col">
+        <div class="thumb-title">Right Thumb · Force Joystick</div>
+        <div id="force-joy" class="joy-base" aria-label="2D force joystick">
+          <div class="joy-ring"></div>
+          <div class="joy-cross-h"></div>
+          <div class="joy-cross-v"></div>
+          <svg class="joy-vec" viewBox="0 0 156 156">
+            <line id="joy-line" x1="78" y1="78" x2="78" y2="78" stroke="#ef4444" stroke-width="3" stroke-linecap="round" opacity="0" />
+          </svg>
+          <div id="joy-puck" class="joy-puck mono">PUSH</div>
+        </div>
+        <div class="thumb-readout mono" id="joy-readout">0.00 N · Release to spring back</div>
       </div>
     </div>
 
@@ -511,6 +726,10 @@
     scene: makeScene(1.0),
     bump: { force: [0, 0, 0], timer: 0, label: "Idle", vec3: [0, 0, 0] },
     dragBumpForce: [0, 0, 0],
+    joyForce: [0, 0, 0],
+    joyVec3: [0, 0, 0],
+    joyMagN: 0,
+    wheelAxialForce: 0,
     dragMode: "orbit",
     trail: [],
     errHist: [],
@@ -529,7 +748,11 @@
       const cf = contactForce(sim.scene, pTip);
       sim.lastContact = cf;
 
-      let F_ext = [sim.dragBumpForce[0], sim.dragBumpForce[1], sim.dragBumpForce[2]];
+      let F_ext = [
+        sim.dragBumpForce[0] + sim.joyForce[0] + sim.wheelAxialForce,
+        sim.dragBumpForce[1] + sim.joyForce[1],
+        sim.dragBumpForce[2] + sim.joyForce[2],
+      ];
       if (sim.bump.timer > 0) {
         sim.bump.timer = Math.max(0, sim.bump.timer - dt);
         F_ext[0] += sim.bump.force[0];
@@ -899,8 +1122,10 @@
       ctx3d.lineWidth = 1.5;
       ctx3d.stroke();
 
-      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01) {
-        const e2 = proj.project(vAdd(pTip, vScale(sim.bump.vec3, 0.035)));
+      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01 || sim.joyMagN > 0.05) {
+        const arrowDir = sim.joyMagN > 0.05 ? sim.joyVec3 : sim.bump.vec3;
+        const arrowLen = sim.joyMagN > 0.05 ? 0.018 + 0.025 * Math.min(sim.joyMagN / 2.5, 1) : 0.035;
+        const e2 = proj.project(vAdd(pTip, vScale(arrowDir, arrowLen)));
         if (e2) {
           ctx3d.beginPath();
           ctx3d.moveTo(tip2.x, tip2.y); ctx3d.lineTo(e2.x, e2.y);
@@ -1140,7 +1365,21 @@
       zp.textContent = "GREEN · SAFE";
       zp.style.background = "rgba(34,197,94,0.18)"; zp.style.color = "#22c55e";
     }
-    document.getElementById("bump-status").textContent = sim.bump.label;
+    document.getElementById("bump-status").textContent = sim.joyMagN > 0.05 ? `Joystick ${sim.joyMagN.toFixed(2)} N` : sim.bump.label;
+
+    // Sync Depth Scroll Wheel visual thumb & critical threshold bar
+    const rMinW = 0.04, rMaxW = 0.22;
+    const rShow = sim.controllerOn ? sim.q_goal[0] : r;
+    const frac = clamp((rShow - rMinW) / (rMaxW - rMinW), 0, 1);
+    const wThumb = document.getElementById("wheel-thumb");
+    wThumb.style.top = `${10 + frac * 80}%`;
+    wThumb.textContent = (r * 100).toFixed(1);
+    document.getElementById("wheel-ridges").style.backgroundPositionY = `${frac * 90}px`;
+    const critFrac = clamp((0.1257 - rMinW) / (rMaxW - rMinW), 0, 1);
+    document.getElementById("wheel-crit").style.top = `${10 + critFrac * 80}%`;
+    document.getElementById("wheel-readout").textContent = sim.controllerOn
+      ? `r = ${(r*100).toFixed(1)} cm (target ${(sim.q_goal[0]*100).toFixed(1)})`
+      : `r = ${(r*100).toFixed(1)} cm (direct push)`;
   }
 
   // =========================================================================
@@ -1150,6 +1389,9 @@
     const bc = document.getElementById("btn-ctrl");
     bc.textContent = `PID Controller: ${sim.controllerOn ? "ON" : "OFF"}`;
     bc.className = `btn ${sim.controllerOn ? "btn-primary" : "btn-danger"}`;
+    const bcr = document.getElementById("btn-gp-ctrl");
+    bcr.textContent = `PID: ${sim.controllerOn ? "ON" : "OFF"}`;
+    bcr.className = `btn btn-sm ${sim.controllerOn ? "btn-primary" : "btn-danger"}`;
 
     const br = document.getElementById("btn-rlock");
     br.textContent = `Depth r: ${sim.rLocked ? "Locked" : "Free"}`;
@@ -1158,6 +1400,9 @@
     const bg = document.getElementById("btn-gov");
     bg.textContent = `Safety Governor: ${sim.governorOn ? "ON" : "OFF"}`;
     bg.className = `btn ${sim.governorOn ? "btn-success" : ""}`;
+    const bgr = document.getElementById("btn-gp-gov");
+    bgr.textContent = `Safety: ${sim.governorOn ? "ON" : "OFF"}`;
+    bgr.className = `btn btn-sm ${sim.governorOn ? "btn-success" : ""}`;
 
     document.getElementById("btn-bevel").textContent = `Scope: ${sim.bevelDeg}°`;
     document.getElementById("btn-hud").textContent = `Organ HUD: ${sim.hudOn ? "ON" : "OFF"}`;
@@ -1176,13 +1421,17 @@
     document.getElementById("lbl-ph").textContent = `${(ph*180/Math.PI).toFixed(0)}°`;
   }
 
-  document.getElementById("btn-ctrl").addEventListener("click", () => {
+  const toggleCtrl = () => {
     sim.controllerOn = !sim.controllerOn;
     if (sim.controllerOn) { sim.q_ref = sim.x.slice(0, 3); sim.integ = [0, 0, 0]; }
     syncButtons();
-  });
+  };
+  const toggleGov = () => { sim.governorOn = !sim.governorOn; syncButtons(); };
+  document.getElementById("btn-ctrl").addEventListener("click", toggleCtrl);
+  document.getElementById("btn-gp-ctrl").addEventListener("click", toggleCtrl);
   document.getElementById("btn-rlock").addEventListener("click", () => { sim.rLocked = !sim.rLocked; syncButtons(); });
-  document.getElementById("btn-gov").addEventListener("click", () => { sim.governorOn = !sim.governorOn; syncButtons(); });
+  document.getElementById("btn-gov").addEventListener("click", toggleGov);
+  document.getElementById("btn-gp-gov").addEventListener("click", toggleGov);
   document.getElementById("btn-bevel").addEventListener("click", () => { sim.bevelDeg = sim.bevelDeg === 30 ? 0 : 30; syncButtons(); });
   document.getElementById("btn-hud").addEventListener("click", () => { sim.hudOn = !sim.hudOn; syncButtons(); });
   document.getElementById("btn-mode-orbit").addEventListener("click", () => { sim.dragMode = "orbit"; syncButtons(); });
@@ -1323,6 +1572,116 @@
   c3d.addEventListener("pointerup", endPointer);
   c3d.addEventListener("pointercancel", endPointer);
   c3d.addEventListener("wheel", (e) => { e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + e.deltaY * 0.001), 0.22, 0.85); }, { passive: false });
+
+  // =========================================================================
+  // 10. Dual-Thumb Controls: Left Depth Scroll Wheel & Right Force Joystick
+  // =========================================================================
+  const wheelEl = document.getElementById("depth-wheel");
+  let wheelPointerId = null, wheelLastY = 0;
+  wheelEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  wheelEl.addEventListener("pointerdown", (e) => {
+    wheelPointerId = e.pointerId;
+    wheelLastY = e.clientY;
+    try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  wheelEl.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== wheelPointerId) return;
+    const dy = e.clientY - wheelLastY;
+    wheelLastY = e.clientY;
+    // Scroll down = insert deeper (+r), scroll up = pull back (-r)
+    if (sim.controllerOn) {
+      const nextR = clamp(sim.q_goal[0] + dy * 0.0011, 0.04, 0.22);
+      sim.q_goal[0] = nextR;
+      document.getElementById("sl-r").value = nextR;
+      document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+    } else {
+      // Open-loop: direct axial push/pull force
+      sim.wheelAxialForce = clamp(dy * 0.45, -4.5, 4.5);
+    }
+  });
+  const endWheel = (e) => {
+    if (e.pointerId !== wheelPointerId) return;
+    wheelPointerId = null;
+    sim.wheelAxialForce = 0;
+  };
+  wheelEl.addEventListener("pointerup", endWheel);
+  wheelEl.addEventListener("pointercancel", endWheel);
+  wheelEl.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const nextR = clamp(sim.q_goal[0] + Math.sign(e.deltaY) * 0.006, 0.04, 0.22);
+    sim.q_goal[0] = nextR;
+    document.getElementById("sl-r").value = nextR;
+    document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+  }, { passive: false });
+
+  // Right Thumb: 2D Analog Force Joystick (independent pointerId for true multi-touch)
+  const joyEl = document.getElementById("force-joy");
+  const joyPuck = document.getElementById("joy-puck");
+  const joyLine = document.getElementById("joy-line");
+  const joyReadout = document.getElementById("joy-readout");
+  let joyPointerId = null;
+
+  function updateJoystick(clientX, clientY) {
+    const rect = joyEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = rect.width * 0.36;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+    const nx = dx / maxR; // -1..1 (right/left)
+    const ny = dy / maxR; // -1..1 (down/up)
+
+    joyPuck.style.left = `${50 + (dx / rect.width) * 100}%`;
+    joyPuck.style.top = `${50 + (dy / rect.height) * 100}%`;
+
+    const sx = 78 + (dx / rect.width) * 156;
+    const sy = 78 + (dy / rect.height) * 156;
+    joyLine.setAttribute("x2", sx.toFixed(1));
+    joyLine.setAttribute("y2", sy.toFixed(1));
+    joyLine.setAttribute("opacity", Math.hypot(nx, ny) > 0.04 ? "1" : "0");
+
+    // Map joystick vector to physical lateral tip force (up to 2.5 N) -> generalized torques
+    const maxForceN = 2.5;
+    const fThetaN = ny * maxForceN;
+    const fPhiN = nx * maxForceN;
+    const rNow = sim.x[0];
+    const sinTh = Math.max(Math.abs(Math.sin(sim.x[1])), 0.15);
+    sim.joyForce = [0, fThetaN * rNow, fPhiN * rNow * sinTh];
+    sim.joyMagN = Math.hypot(fThetaN, fPhiN);
+    const { et, ep } = basis(sim.x[1], sim.x[2]);
+    sim.joyVec3 = vUnit(vAdd(vScale(et, fThetaN), vScale(ep, fPhiN)));
+
+    const deg = (Math.atan2(ny, nx) * 180 / Math.PI).toFixed(0);
+    joyReadout.textContent = `${sim.joyMagN.toFixed(2)} N @ ${deg}°`;
+  }
+
+  function resetJoystick() {
+    joyPointerId = null;
+    joyPuck.style.left = "50%";
+    joyPuck.style.top = "50%";
+    joyLine.setAttribute("x2", "78");
+    joyLine.setAttribute("y2", "78");
+    joyLine.setAttribute("opacity", "0");
+    sim.joyForce = [0, 0, 0];
+    sim.joyVec3 = [0, 0, 0];
+    sim.joyMagN = 0;
+    joyReadout.textContent = "0.00 N · Release to spring back";
+  }
+
+  joyEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  joyEl.addEventListener("pointerdown", (e) => {
+    joyPointerId = e.pointerId;
+    try { joyEl.setPointerCapture(e.pointerId); } catch (_) {}
+    updateJoystick(e.clientX, e.clientY);
+  });
+  joyEl.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    updateJoystick(e.clientX, e.clientY);
+  });
+  joyEl.addEventListener("pointerup", (e) => { if (e.pointerId === joyPointerId) resetJoystick(); });
+  joyEl.addEventListener("pointercancel", (e) => { if (e.pointerId === joyPointerId) resetJoystick(); });
 
   window.addEventListener("themechange", () => { draw3DScene(); drawCameraView(); drawSpark(); });
 
