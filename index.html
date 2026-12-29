@@ -292,34 +292,80 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       text-align: center;
-      max-width: 190px;
     }
-    .gamepad-hint {
-      font-size: 11px;
-      color: var(--muted);
-      line-height: 1.35;
+    /* Rotary Roll Dial */
+    .roll-dial {
+      position: relative;
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #2b384c, #111827);
+      border: 2px solid var(--border);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+      box-shadow: inset 0 2px 6px rgba(255,255,255,0.1), 0 4px 12px rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    html.light .roll-dial {
+      background: radial-gradient(circle at 35% 30%, #f8fafc, #cbd5e1);
+      box-shadow: inset 0 2px 4px rgba(255,255,255,0.8), 0 3px 8px rgba(15,23,42,0.18);
+    }
+    .roll-dial:active { cursor: grabbing; }
+    .roll-ticks {
+      position: absolute;
+      inset: 4px;
+      border-radius: 50%;
+      border: 2px dashed rgba(148,163,184,0.35);
+      pointer-events: none;
+    }
+    .roll-rotor {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .roll-notch {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      width: 10px;
+      height: 18px;
+      border-radius: 5px;
+      background: #38bdf8;
+      border: 1.5px solid #ffffff;
+      transform: translateX(-50%);
+      box-shadow: 0 0 8px rgba(56,189,248,0.65);
+    }
+    .roll-hub {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--fg);
+      pointer-events: none;
     }
     @media (max-width: 640px) {
       .gamepad-card {
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-        padding: 10px 10px 12px;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 6px;
+        padding: 10px 8px 12px;
       }
-      .gamepad-center {
-        grid-column: 1 / -1;
-        order: -1;
-        max-width: none;
-        flex-direction: row;
-        justify-content: space-between;
-        width: 100%;
-        padding-bottom: 4px;
-        border-bottom: 1px solid var(--border);
-      }
-      .wheel-track { width: 64px; height: 140px; }
-      .joy-base { width: 140px; height: 140px; }
-      .joy-puck { width: 46px; height: 46px; }
+      .wheel-track { width: 56px; height: 132px; }
+      .roll-dial { width: 96px; height: 96px; }
+      .roll-hub { width: 42px; height: 42px; font-size: 11px; }
+      .joy-base { width: 124px; height: 124px; }
+      .joy-puck { width: 42px; height: 42px; font-size: 9.5px; }
     }
   </style>
 </head>
@@ -383,31 +429,35 @@
       </div>
     </div>
 
-    <!-- Dual-Thumb Interactive Gamepad (Left: Depth Scroll Wheel, Right: Force Joystick) -->
+    <!-- Dual-Thumb Interactive Gamepad: Scroll Wheel (Depth) + Dial (Roll) + Joystick (Force) -->
     <div class="card gamepad-card">
       <div class="thumb-col">
-        <div class="thumb-title">Left Thumb · Depth Scroll</div>
+        <div class="thumb-title">Depth Scroll</div>
         <div id="depth-wheel" class="wheel-track" aria-label="Depth scroll wheel">
           <div id="wheel-ridges" class="wheel-ridges"></div>
           <div id="wheel-crit" class="wheel-crit" title="12.6 cm r-locked stability threshold"></div>
           <div id="wheel-thumb" class="wheel-thumb mono">10.5</div>
         </div>
-        <div class="thumb-readout mono" id="wheel-readout">r = 10.5 cm (in/out)</div>
+        <div class="thumb-readout mono" id="wheel-readout">10.5 cm</div>
       </div>
 
       <div class="gamepad-center">
-        <div class="sec-title">Dual-Thumb Controls</div>
-        <div class="gamepad-hint">
-          Use both thumbs at once: scroll depth on the left, push/bump the scope in any direction with the joystick on the right.
+        <div class="thumb-title">Roll Dial (ψ)</div>
+        <div id="roll-dial" class="roll-dial" aria-label="Camera roll dial">
+          <div class="roll-ticks"></div>
+          <div id="roll-rotor" class="roll-rotor">
+            <div class="roll-notch"></div>
+          </div>
+          <div id="roll-hub" class="roll-hub mono">0°</div>
         </div>
-        <div class="row" style="justify-content:center;">
+        <div class="row" style="justify-content:center; margin-top:2px;">
           <button id="btn-gp-ctrl" class="btn btn-sm btn-primary">PID: ON</button>
           <button id="btn-gp-gov" class="btn btn-sm btn-success">Safety: ON</button>
         </div>
       </div>
 
       <div class="thumb-col">
-        <div class="thumb-title">Right Thumb · Force Joystick</div>
+        <div class="thumb-title">Force Joystick</div>
         <div id="force-joy" class="joy-base" aria-label="2D force joystick">
           <div class="joy-ring"></div>
           <div class="joy-cross-h"></div>
@@ -415,9 +465,9 @@
           <svg class="joy-vec" viewBox="0 0 156 156">
             <line id="joy-line" x1="78" y1="78" x2="78" y2="78" stroke="#ef4444" stroke-width="3" stroke-linecap="round" opacity="0" />
           </svg>
-          <div id="joy-puck" class="joy-puck mono">PUSH</div>
+          <div id="joy-puck" class="joy-puck mono">0.0N</div>
         </div>
-        <div class="thumb-readout mono" id="joy-readout">0.00 N · Release to spring back</div>
+        <div class="thumb-readout mono" id="joy-readout">0.00 N</div>
       </div>
     </div>
 
@@ -729,7 +779,7 @@
     joyForce: [0, 0, 0],
     joyVec3: [0, 0, 0],
     joyMagN: 0,
-    wheelAxialForce: 0,
+    wheelActive: false,
     dragMode: "orbit",
     trail: [],
     errHist: [],
@@ -749,7 +799,7 @@
       sim.lastContact = cf;
 
       let F_ext = [
-        sim.dragBumpForce[0] + sim.joyForce[0] + sim.wheelAxialForce,
+        sim.dragBumpForce[0] + sim.joyForce[0],
         sim.dragBumpForce[1] + sim.joyForce[1],
         sim.dragBumpForce[2] + sim.joyForce[2],
       ];
@@ -823,7 +873,8 @@
         }
       }
 
-      sim.x = rk4Step(sim.x, dt, u, cf.F, F_ext, sim.rLocked);
+      // Hold depth axially while user's thumb is actively driving the depth wheel in open-loop
+      sim.x = rk4Step(sim.x, dt, u, cf.F, F_ext, sim.rLocked || (!sim.controllerOn && sim.wheelActive));
     }
 
     const pTip = tipPos(sim.x[0], sim.x[1], sim.x[2]);
@@ -1124,7 +1175,7 @@
 
       if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01 || sim.joyMagN > 0.05) {
         const arrowDir = sim.joyMagN > 0.05 ? sim.joyVec3 : sim.bump.vec3;
-        const arrowLen = sim.joyMagN > 0.05 ? 0.018 + 0.025 * Math.min(sim.joyMagN / 2.5, 1) : 0.035;
+        const arrowLen = sim.joyMagN > 0.05 ? 0.016 + 0.044 * Math.min(sim.joyMagN / 6.0, 1) : 0.035;
         const e2 = proj.project(vAdd(pTip, vScale(arrowDir, arrowLen)));
         if (e2) {
           ctx3d.beginPath();
@@ -1367,8 +1418,8 @@
     }
     document.getElementById("bump-status").textContent = sim.joyMagN > 0.05 ? `Joystick ${sim.joyMagN.toFixed(2)} N` : sim.bump.label;
 
-    // Sync Depth Scroll Wheel visual thumb & critical threshold bar
-    const rMinW = 0.04, rMaxW = 0.22;
+    // Sync Depth Scroll Wheel visual thumb & Roll Dial angle
+    const rMinW = 0.04, rMaxW = 0.25;
     const rShow = sim.controllerOn ? sim.q_goal[0] : r;
     const frac = clamp((rShow - rMinW) / (rMaxW - rMinW), 0, 1);
     const wThumb = document.getElementById("wheel-thumb");
@@ -1377,9 +1428,11 @@
     document.getElementById("wheel-ridges").style.backgroundPositionY = `${frac * 90}px`;
     const critFrac = clamp((0.1257 - rMinW) / (rMaxW - rMinW), 0, 1);
     document.getElementById("wheel-crit").style.top = `${10 + critFrac * 80}%`;
-    document.getElementById("wheel-readout").textContent = sim.controllerOn
-      ? `r = ${(r*100).toFixed(1)} cm (target ${(sim.q_goal[0]*100).toFixed(1)})`
-      : `r = ${(r*100).toFixed(1)} cm (direct push)`;
+    document.getElementById("wheel-readout").textContent = `${(r*100).toFixed(1)} cm`;
+
+    const psiDeg = sim.psi * 180 / Math.PI;
+    document.getElementById("roll-rotor").style.transform = `rotate(${psiDeg.toFixed(1)}deg)`;
+    document.getElementById("roll-hub").textContent = `${psiDeg.toFixed(0)}°`;
   }
 
   // =========================================================================
@@ -1574,14 +1627,33 @@
   c3d.addEventListener("wheel", (e) => { e.preventDefault(); orbit.dist = clamp(orbit.dist * (1 + e.deltaY * 0.001), 0.22, 0.85); }, { passive: false });
 
   // =========================================================================
-  // 10. Dual-Thumb Controls: Left Depth Scroll Wheel & Right Force Joystick
+  // 10. Gamepad Controls: Depth Scroll Wheel + Roll Dial + Progressive Force Joystick
   // =========================================================================
+  function applyDepthDelta(deltaM) {
+    if (sim.controllerOn) {
+      const nextR = clamp(sim.q_goal[0] + deltaM, 0.04, 0.25);
+      sim.q_goal[0] = nextR;
+      document.getElementById("sl-r").value = clamp(nextR, 0.04, 0.22);
+      document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+    } else {
+      // PID OFF: directly slide the scope shaft in/out (hand-held insertion)
+      const nextR = clamp(sim.x[0] + deltaM, P.r_min, P.r_max);
+      sim.x[0] = nextR;
+      sim.x[3] = 0;
+      sim.q_ref[0] = nextR;
+      sim.q_goal[0] = nextR;
+      document.getElementById("sl-r").value = clamp(nextR, 0.04, 0.22);
+      document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+    }
+  }
+
   const wheelEl = document.getElementById("depth-wheel");
   let wheelPointerId = null, wheelLastY = 0;
   wheelEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
   wheelEl.addEventListener("pointerdown", (e) => {
     wheelPointerId = e.pointerId;
     wheelLastY = e.clientY;
+    sim.wheelActive = true;
     try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
   });
   wheelEl.addEventListener("pointermove", (e) => {
@@ -1589,32 +1661,57 @@
     const dy = e.clientY - wheelLastY;
     wheelLastY = e.clientY;
     // Scroll down = insert deeper (+r), scroll up = pull back (-r)
-    if (sim.controllerOn) {
-      const nextR = clamp(sim.q_goal[0] + dy * 0.0011, 0.04, 0.22);
-      sim.q_goal[0] = nextR;
-      document.getElementById("sl-r").value = nextR;
-      document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
-    } else {
-      // Open-loop: direct axial push/pull force
-      sim.wheelAxialForce = clamp(dy * 0.45, -4.5, 4.5);
-    }
+    applyDepthDelta(dy * 0.0012);
   });
   const endWheel = (e) => {
     if (e.pointerId !== wheelPointerId) return;
     wheelPointerId = null;
-    sim.wheelAxialForce = 0;
+    sim.wheelActive = false;
   };
   wheelEl.addEventListener("pointerup", endWheel);
   wheelEl.addEventListener("pointercancel", endWheel);
   wheelEl.addEventListener("wheel", (e) => {
     e.preventDefault();
-    const nextR = clamp(sim.q_goal[0] + Math.sign(e.deltaY) * 0.006, 0.04, 0.22);
-    sim.q_goal[0] = nextR;
-    document.getElementById("sl-r").value = nextR;
-    document.getElementById("lbl-r").textContent = `${(nextR * 100).toFixed(1)} cm`;
+    applyDepthDelta(Math.sign(e.deltaY) * 0.006);
   }, { passive: false });
 
-  // Right Thumb: 2D Analog Force Joystick (independent pointerId for true multi-touch)
+  // Center Control: Rotary Roll Dial (psi)
+  const dialEl = document.getElementById("roll-dial");
+  let dialPointerId = null, dialPrevAngle = null;
+  function pointerAngleOnDial(clientX, clientY) {
+    const rect = dialEl.getBoundingClientRect();
+    return Math.atan2(clientY - (rect.top + rect.height / 2), clientX - (rect.left + rect.width / 2));
+  }
+  dialEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  dialEl.addEventListener("pointerdown", (e) => {
+    dialPointerId = e.pointerId;
+    dialPrevAngle = pointerAngleOnDial(e.clientX, e.clientY);
+    try { dialEl.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  dialEl.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== dialPointerId) return;
+    const ang = pointerAngleOnDial(e.clientX, e.clientY);
+    const dAng = wrapPi(ang - dialPrevAngle);
+    dialPrevAngle = ang;
+    sim.psi = wrapPi(sim.psi + dAng);
+    document.getElementById("sl-psi").value = sim.psi;
+    document.getElementById("lbl-psi").textContent = `${(sim.psi * 180 / Math.PI).toFixed(0)}°`;
+  });
+  const endDial = (e) => {
+    if (e.pointerId !== dialPointerId) return;
+    dialPointerId = null;
+    dialPrevAngle = null;
+  };
+  dialEl.addEventListener("pointerup", endDial);
+  dialEl.addEventListener("pointercancel", endDial);
+  dialEl.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    sim.psi = wrapPi(sim.psi + Math.sign(e.deltaY) * 0.12);
+    document.getElementById("sl-psi").value = sim.psi;
+    document.getElementById("lbl-psi").textContent = `${(sim.psi * 180 / Math.PI).toFixed(0)}°`;
+  }, { passive: false });
+
+  // Right Thumb: 2D Analog Progressive Force Joystick (further push = quadratically stronger force, up to 6 N)
   const joyEl = document.getElementById("force-joy");
   const joyPuck = document.getElementById("joy-puck");
   const joyLine = document.getElementById("joy-line");
@@ -1630,8 +1727,9 @@
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
     if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-    const nx = dx / maxR; // -1..1 (right/left)
-    const ny = dy / maxR; // -1..1 (down/up)
+    const norm = Math.min(dist / maxR, 1.0);
+    const ux = dist > 1e-6 ? dx / dist : 0;
+    const uy = dist > 1e-6 ? dy / dist : 0;
 
     joyPuck.style.left = `${50 + (dx / rect.width) * 100}%`;
     joyPuck.style.top = `${50 + (dy / rect.height) * 100}%`;
@@ -1640,34 +1738,43 @@
     const sy = 78 + (dy / rect.height) * 156;
     joyLine.setAttribute("x2", sx.toFixed(1));
     joyLine.setAttribute("y2", sy.toFixed(1));
-    joyLine.setAttribute("opacity", Math.hypot(nx, ny) > 0.04 ? "1" : "0");
+    joyLine.setAttribute("opacity", norm > 0.04 ? "1" : "0");
 
-    // Map joystick vector to physical lateral tip force (up to 2.5 N) -> generalized torques
-    const maxForceN = 2.5;
-    const fThetaN = ny * maxForceN;
-    const fPhiN = nx * maxForceN;
+    // Progressive force curve: fine control near center, up to 6.0 N at full deflection
+    const maxForceN = 6.0;
+    const forceMag = maxForceN * (0.25 * norm + 0.75 * norm * norm);
+    const fThetaN = uy * forceMag;
+    const fPhiN = ux * forceMag;
     const rNow = sim.x[0];
     const sinTh = Math.max(Math.abs(Math.sin(sim.x[1])), 0.15);
     sim.joyForce = [0, fThetaN * rNow, fPhiN * rNow * sinTh];
-    sim.joyMagN = Math.hypot(fThetaN, fPhiN);
+    sim.joyMagN = forceMag;
     const { et, ep } = basis(sim.x[1], sim.x[2]);
     sim.joyVec3 = vUnit(vAdd(vScale(et, fThetaN), vScale(ep, fPhiN)));
 
-    const deg = (Math.atan2(ny, nx) * 180 / Math.PI).toFixed(0);
-    joyReadout.textContent = `${sim.joyMagN.toFixed(2)} N @ ${deg}°`;
+    // Visual intensity feedback as force increases
+    const glow = Math.round(8 + norm * 22);
+    joyPuck.textContent = `${forceMag.toFixed(1)}N`;
+    joyPuck.style.boxShadow = `0 0 ${glow}px rgba(239, 68, 68, ${(0.35 + norm * 0.65).toFixed(2)})`;
+    joyLine.setAttribute("stroke-width", (2 + norm * 4).toFixed(1));
+
+    const deg = (Math.atan2(uy, ux) * 180 / Math.PI).toFixed(0);
+    joyReadout.textContent = `${forceMag.toFixed(2)} N @ ${deg}°`;
   }
 
   function resetJoystick() {
     joyPointerId = null;
     joyPuck.style.left = "50%";
     joyPuck.style.top = "50%";
+    joyPuck.textContent = "0.0N";
+    joyPuck.style.boxShadow = "0 4px 12px rgba(220,38,38,0.45)";
     joyLine.setAttribute("x2", "78");
     joyLine.setAttribute("y2", "78");
     joyLine.setAttribute("opacity", "0");
     sim.joyForce = [0, 0, 0];
     sim.joyVec3 = [0, 0, 0];
     sim.joyMagN = 0;
-    joyReadout.textContent = "0.00 N · Release to spring back";
+    joyReadout.textContent = "0.00 N";
   }
 
   joyEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
