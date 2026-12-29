@@ -554,6 +554,24 @@
             <div class="slider-top"><span style="color:var(--muted)">Safety Zone Scale</span><span id="lbl-zs" class="mono">×1.00</span></div>
             <input id="sl-zs" type="range" min="0.5" max="2.0" step="0.25" value="1.0" />
           </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Trocar Friction F_c</span><span id="lbl-fc" class="mono">1.50 N</span></div>
+            <input id="sl-fc" type="range" min="0.0" max="3.0" step="0.05" value="1.5" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Axial Damping c_a</span><span id="lbl-ca" class="mono">5.0 N·s/m</span></div>
+            <input id="sl-ca" type="range" min="0.0" max="10.0" step="0.2" value="5.0" />
+          </label>
+          <label class="slider-lbl">
+            <div class="slider-top"><span style="color:var(--muted)">Wall Damping c_w</span><span id="lbl-cw" class="mono">0.050 N·m·s/rad</span></div>
+            <input id="sl-cw" type="range" min="0.0" max="0.20" step="0.005" value="0.05" />
+          </label>
+          <div class="slider-lbl" style="justify-content:flex-end;">
+            <div class="row">
+              <button id="btn-low-fric" class="btn btn-sm">Low Friction (Ice)</button>
+              <button id="btn-std-fric" class="btn btn-sm">Default Friction</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -749,6 +767,11 @@
     Q[0] += -P.c_ax * rd - F_insuf - P.F_c * Math.tanh(rd / P.eps_v);
     Q[1] += -P.k_w * th - P.c_w * thd;
     Q[2] += -P.c_w * s2 * phd;
+    // Unilateral abdominal-drape resting contact when proximal handle leans down to cone_max
+    if (th > P.cone_max) {
+      const pen = th - P.cone_max;
+      Q[1] += -25.0 * pen - 0.8 * Math.max(thd, 0);
+    }
     if (F_tip) {
       const { er, et, ep } = basis(th, ph);
       Q[0] += vDot(F_tip, er);
@@ -776,7 +799,7 @@
     if (xn[0] < P.r_min) { xn[0] = P.r_min; if (xn[3] < 0) xn[3] *= -0.15; }
     if (xn[0] > P.r_max) { xn[0] = P.r_max; if (xn[3] > 0) xn[3] *= -0.15; }
     if (xn[1] < 0.04) { xn[1] = 0.04; if (xn[4] < 0) xn[4] *= -0.15; }
-    if (xn[1] > P.cone_max) { xn[1] = P.cone_max; if (xn[4] > 0) xn[4] *= -0.2; }
+    if (xn[1] > P.cone_max + 0.06) { xn[1] = P.cone_max + 0.06; if (xn[4] > 0) xn[4] *= -0.1; }
     xn[2] = wrapPi(xn[2]);
     return xn;
   }
@@ -1513,6 +1536,9 @@
     if (!sim.controllerOn && sim.handGripMode && sim.wheelActive) {
       ctxCam.fillStyle = "#22c55e";
       ctxCam.fillText("HAND GRIP ACTIVE (STABLE HOLD)", 10, h - 10);
+    } else if (!sim.controllerOn && sim.x[1] >= P.cone_max - 0.01) {
+      ctxCam.fillStyle = "#f59e0b";
+      ctxCam.fillText("RESTING ON DRAPES (50° STOP)", 10, h - 10);
     } else if (!sim.controllerOn) {
       ctxCam.fillStyle = "#ef4444";
       ctxCam.fillText(`OPEN-LOOP FREE BODY (${sim.rLocked ? "r LOCKED" : "r FREE"})`, 10, h - 10);
@@ -1729,6 +1755,19 @@
     sim.scene = makeScene(sim.zoneScale);
     document.getElementById("lbl-zs").textContent = `×${sim.zoneScale.toFixed(2)}`;
   });
+  function syncFricSliders() {
+    document.getElementById("sl-fc").value = P.F_c;
+    document.getElementById("lbl-fc").textContent = `${P.F_c.toFixed(2)} N`;
+    document.getElementById("sl-ca").value = P.c_ax;
+    document.getElementById("lbl-ca").textContent = `${P.c_ax.toFixed(1)} N·s/m`;
+    document.getElementById("sl-cw").value = P.c_w;
+    document.getElementById("lbl-cw").textContent = `${P.c_w.toFixed(3)} N·m·s/rad`;
+  }
+  document.getElementById("sl-fc").addEventListener("input", (e) => { P.F_c = parseFloat(e.target.value); syncFricSliders(); });
+  document.getElementById("sl-ca").addEventListener("input", (e) => { P.c_ax = parseFloat(e.target.value); syncFricSliders(); });
+  document.getElementById("sl-cw").addEventListener("input", (e) => { P.c_w = parseFloat(e.target.value); syncFricSliders(); });
+  document.getElementById("btn-low-fric").addEventListener("click", () => { P.F_c = 0.05; P.c_ax = 0.4; P.c_w = 0.005; syncFricSliders(); });
+  document.getElementById("btn-std-fric").addEventListener("click", () => { P.F_c = 1.5; P.c_ax = 5.0; P.c_w = 0.05; syncFricSliders(); });
 
   // Exact bump forces applied at the selected end of the fulcrum (Handle vs Tip)
   document.querySelectorAll(".bump-btn").forEach(btn => {
