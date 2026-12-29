@@ -91,18 +91,28 @@
     .btn-danger { background: rgba(239, 68, 68, 0.18); color: var(--red); border-color: rgba(239, 68, 68, 0.35); }
     .btn-success { background: rgba(34, 197, 94, 0.18); color: var(--green); border-color: rgba(34, 197, 94, 0.35); }
     .grid-views { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; }
+    .grid-views.hide-3d { grid-template-columns: 1fr; }
+    .grid-views.hide-3d #pane-3d { display: none; }
     .grid-ctrl { display: grid; grid-template-columns: 5fr 7fr; gap: 12px; }
     .grid-bumps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .grid-sliders { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 18px; }
     .grid-tel { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; align-items: center; }
     @media (max-width: 960px) {
-      .grid-views, .grid-ctrl { grid-template-columns: 1fr; }
+      .grid-views { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .grid-views.hide-3d { grid-template-columns: 1fr; }
+      .grid-ctrl { grid-template-columns: 1fr; }
       .grid-tel { grid-template-columns: repeat(3, 1fr); }
     }
     @media (max-width: 640px) {
+      .grid-views { grid-template-columns: 1fr 1fr; gap: 6px; }
+      .grid-views.hide-3d { grid-template-columns: 1fr; }
       .grid-bumps, .grid-sliders, .grid-tel { grid-template-columns: repeat(2, 1fr); }
-      .canvas-box { height: 270px; }
-      .canvas-box.cam-box { height: 290px; }
+      .canvas-box { height: 215px; }
+      .canvas-box.cam-box { height: 215px; }
+      .grid-views.hide-3d .canvas-box.cam-box { height: 290px; }
+      .pane-bar { padding: 6px 8px; gap: 4px; font-size: 11px; }
+      .hide-xs { display: none; }
+      .legend { font-size: 9.5px; padding: 3px 5px; gap: 2px 6px; }
       .bump-btn { min-height: 44px; font-size: 12.5px; }
       input[type="range"] { height: 28px; }
     }
@@ -390,44 +400,48 @@
         <button id="btn-rlock" class="btn">Depth r: Free</button>
         <button id="btn-gov" class="btn btn-success">Safety Governor: ON</button>
         <button id="btn-bevel" class="btn">Scope: 30°</button>
+        <button id="btn-3d" class="btn btn-primary">3D View: ON</button>
         <button id="btn-hud" class="btn">Organ HUD: ON</button>
         <button id="btn-reset" class="btn">Reset</button>
       </div>
     </div>
 
-    <!-- Dual Viewports -->
-    <div class="grid-views">
+    <!-- Dual Viewports (side-by-side on desktop AND mobile; 3D pane toggleable) -->
+    <div id="views-grid" class="grid-views">
       <!-- 3D Scene -->
-      <div class="card">
+      <div id="pane-3d" class="card">
         <div class="pane-bar">
           <div>
-            <strong>3D Scene View</strong>
-            <span style="color:var(--muted); margin-left:6px;">(drag to orbit · pinch/scroll to zoom)</span>
+            <strong>3D View</strong>
+            <span class="hide-xs" style="color:var(--muted); margin-left:6px;">(drag to orbit · pinch/scroll to zoom)</span>
           </div>
-          <div class="row">
+          <div class="row" style="gap:4px;">
             <button id="btn-zoom-in" class="btn btn-sm" aria-label="Zoom in">+</button>
             <button id="btn-zoom-out" class="btn btn-sm" aria-label="Zoom out">−</button>
-            <button id="btn-mode-orbit" class="btn btn-sm btn-primary">Orbit</button>
-            <button id="btn-mode-bump" class="btn btn-sm">Drag-Bump</button>
+            <button id="btn-mode-orbit" class="btn btn-sm btn-primary hide-xs">Orbit</button>
+            <button id="btn-mode-bump" class="btn btn-sm hide-xs">Drag-Bump</button>
           </div>
         </div>
         <div class="canvas-box">
           <canvas id="canvas-3d"></canvas>
           <div class="legend">
             <span><span class="dot" style="background:#8c2d19"></span>Liver</span>
-            <span><span class="dot" style="background:#4f9a3c"></span>Gallbladder</span>
-            <span><span class="dot" style="background:#d9c23a"></span>Cystic duct</span>
+            <span><span class="dot" style="background:#4f9a3c"></span>GB</span>
+            <span><span class="dot" style="background:#d9c23a"></span>Cystic</span>
             <span><span class="dot" style="background:#2f9e8f"></span>CBD</span>
-            <span><span class="dot" style="background:#3b5bdb"></span>Portal vein</span>
+            <span><span class="dot" style="background:#3b5bdb"></span>PV</span>
           </div>
         </div>
       </div>
 
       <!-- Laparoscope Camera View -->
-      <div class="card">
+      <div id="pane-cam" class="card">
         <div class="pane-bar">
-          <strong>Laparoscope Camera View (70° FOV)</strong>
-          <span id="zone-pill" class="pill">GREEN · SAFE</span>
+          <strong>Camera <span class="hide-xs">View (70° FOV)</span></strong>
+          <div class="row" style="gap:5px;">
+            <button id="btn-cam-3d" class="btn btn-sm">Hide 3D</button>
+            <span id="zone-pill" class="pill">SAFE</span>
+          </div>
         </div>
         <div class="canvas-box cam-box">
           <canvas id="canvas-cam"></canvas>
@@ -783,6 +797,7 @@
     q_hand: [0.105, 0.66, -0.61],
     rLocked: false,
     governorOn: true,
+    show3D: true,
     hudOn: true,
     wn: 10.0,
     zoneScale: 1.0,
@@ -1556,6 +1571,13 @@
     document.getElementById("btn-bevel").textContent = `Scope: ${sim.bevelDeg}°`;
     document.getElementById("btn-hud").textContent = `Organ HUD: ${sim.hudOn ? "ON" : "OFF"}`;
 
+    const viewsGrid = document.getElementById("views-grid");
+    viewsGrid.classList.toggle("hide-3d", !sim.show3D);
+    const b3d = document.getElementById("btn-3d");
+    b3d.textContent = `3D View: ${sim.show3D ? "ON" : "OFF"}`;
+    b3d.className = `btn ${sim.show3D ? "btn-primary" : ""}`;
+    document.getElementById("btn-cam-3d").textContent = sim.show3D ? "Hide 3D" : "Show 3D";
+
     document.getElementById("btn-mode-orbit").className = `btn btn-sm ${sim.dragMode === "orbit" ? "btn-primary" : ""}`;
     document.getElementById("btn-mode-bump").className = `btn btn-sm ${sim.dragMode === "bump" ? "btn-danger" : ""}`;
   }
@@ -1594,7 +1616,10 @@
   document.getElementById("btn-rlock").addEventListener("click", () => { sim.rLocked = !sim.rLocked; syncButtons(); });
   document.getElementById("btn-gov").addEventListener("click", toggleGov);
   document.getElementById("btn-gp-gov").addEventListener("click", toggleGov);
+  const toggle3D = () => { sim.show3D = !sim.show3D; syncButtons(); };
   document.getElementById("btn-bevel").addEventListener("click", () => { sim.bevelDeg = sim.bevelDeg === 30 ? 0 : 30; syncButtons(); });
+  document.getElementById("btn-3d").addEventListener("click", toggle3D);
+  document.getElementById("btn-cam-3d").addEventListener("click", toggle3D);
   document.getElementById("btn-hud").addEventListener("click", () => { sim.hudOn = !sim.hudOn; syncButtons(); });
   document.getElementById("btn-mode-orbit").addEventListener("click", () => { sim.dragMode = "orbit"; syncButtons(); });
   document.getElementById("btn-mode-bump").addEventListener("click", () => { sim.dragMode = "bump"; syncButtons(); });
@@ -1923,7 +1948,7 @@
     const dt = (ts - lastTs) / 1000;
     lastTs = ts;
     stepSim(dt);
-    draw3DScene();
+    if (sim.show3D) draw3DScene();
     drawCameraView();
     drawSpark();
     updateTelemetry();
