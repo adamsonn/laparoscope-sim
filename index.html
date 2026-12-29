@@ -386,6 +386,7 @@
       <div class="row">
         <button id="btn-ctrl" class="btn btn-primary">PID Controller: ON</button>
         <button id="btn-grip" class="btn btn-success">Hand Grip: ON</button>
+        <button id="btn-fpt" class="btn">Force At: Handle</button>
         <button id="btn-rlock" class="btn">Depth r: Free</button>
         <button id="btn-gov" class="btn btn-success">Safety Governor: ON</button>
         <button id="btn-bevel" class="btn">Scope: 30°</button>
@@ -483,7 +484,10 @@
       <div class="card pad">
         <div class="row" style="justify-content:space-between; margin-bottom:10px;">
           <span class="sec-title">Bump / Disturb Scope</span>
-          <span id="bump-status" class="mono" style="font-size:12px; color:var(--muted);">Idle</span>
+          <div class="row">
+            <button id="btn-bump-fpt" class="btn btn-sm">Apply At: Handle (Outside)</button>
+            <span id="bump-status" class="mono" style="font-size:12px; color:var(--muted);">Idle</span>
+          </div>
         </div>
         <div class="grid-bumps">
           <button data-bump="lat_pos" class="btn bump-btn">Lateral +1 N</button>
@@ -775,6 +779,7 @@
     bevelDeg: 30,
     controllerOn: true,
     handGripMode: true,
+    forceAt: "handle", // "handle" (outside patient, lever -(L-r)) or "tip" (inside patient, lever +r)
     q_hand: [0.105, 0.66, -0.61],
     rLocked: false,
     governorOn: true,
@@ -891,8 +896,8 @@
         const q = sim.x.slice(0, 3), qd = sim.x.slice(3, 6);
         const rNow = Math.max(q[0], 0.04);
         const sinTh = Math.max(Math.abs(Math.sin(q[1])), 0.15);
-        // Convert handle joystick force to mirrored fulcrum angular velocity for the held hand
-        const lever = Math.max(P.L - q[0], 0.04);
+        // Convert joystick force to angular velocity for the held hand (respects handle vs tip point)
+        const lever = sim.forceAt === "handle" ? Math.max(P.L - q[0], 0.04) : Math.max(q[0], 0.04);
         const dTh = clamp((sim.joyForce[1] / (6.0 * lever)) * steerRate * dt, -0.02, 0.02);
         const dPh = clamp((sim.joyForce[2] / (6.0 * lever * sinTh)) * steerRate * dt, -0.03, 0.03);
         sim.q_hand[1] = clamp(sim.q_hand[1] + dTh, 0.06, P.cone_max);
@@ -1187,19 +1192,21 @@
       ctx3d.lineWidth = 2;
       ctx3d.stroke();
 
-      // Draw user's joystick force arrow on the proximal handle (outside the patient)
-      if (sim.joyMagN > 0.05) {
-        const arrowLen = 0.020 + 0.050 * Math.min(sim.joyMagN / 6.0, 1);
-        const e2 = proj.project(vAdd(pHandle, vScale(sim.joyVec3, arrowLen)));
+      // Draw force arrow on proximal handle when Force At = Handle
+      if (sim.forceAt === "handle" && (sim.joyMagN > 0.05 || sim.bump.timer > 0)) {
+        const isJoy = sim.joyMagN > 0.05;
+        const dir = isJoy ? sim.joyVec3 : sim.bump.vec3;
+        const arrowLen = isJoy ? 0.020 + 0.050 * Math.min(sim.joyMagN / 6.0, 1) : 0.038;
+        const e2 = proj.project(vAdd(pHandle, vScale(dir, arrowLen)));
         if (e2) {
           ctx3d.beginPath();
           ctx3d.moveTo(h2.x, h2.y); ctx3d.lineTo(e2.x, e2.y);
-          ctx3d.strokeStyle = "#ef4444";
+          ctx3d.strokeStyle = isJoy ? "#ef4444" : "#f97316";
           ctx3d.lineWidth = 3.5;
           ctx3d.stroke();
           ctx3d.beginPath();
           ctx3d.arc(e2.x, e2.y, 3.5, 0, Math.PI * 2);
-          ctx3d.fillStyle = "#ef4444";
+          ctx3d.fillStyle = isJoy ? "#ef4444" : "#f97316";
           ctx3d.fill();
         }
       }
@@ -1237,14 +1244,23 @@
       ctx3d.lineWidth = 1.5;
       ctx3d.stroke();
 
-      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01) {
-        const e2 = proj.project(vAdd(pTip, vScale(sim.bump.vec3, 0.035)));
+      // Draw force arrow on internal tip when Force At = Tip (or during direct tip drag-bump)
+      const showTipArrow = (sim.forceAt === "tip" && (sim.joyMagN > 0.05 || sim.bump.timer > 0)) || vNorm(sim.dragBumpForce) > 0.01;
+      if (showTipArrow) {
+        const isJoy = sim.forceAt === "tip" && sim.joyMagN > 0.05;
+        const dir = isJoy ? sim.joyVec3 : sim.bump.vec3;
+        const arrowLen = isJoy ? 0.020 + 0.050 * Math.min(sim.joyMagN / 6.0, 1) : 0.038;
+        const e2 = proj.project(vAdd(pTip, vScale(dir, arrowLen)));
         if (e2) {
           ctx3d.beginPath();
           ctx3d.moveTo(tip2.x, tip2.y); ctx3d.lineTo(e2.x, e2.y);
-          ctx3d.strokeStyle = "#f97316";
-          ctx3d.lineWidth = 3;
+          ctx3d.strokeStyle = isJoy ? "#ef4444" : "#f97316";
+          ctx3d.lineWidth = 3.5;
           ctx3d.stroke();
+          ctx3d.beginPath();
+          ctx3d.arc(e2.x, e2.y, 3.5, 0, Math.PI * 2);
+          ctx3d.fillStyle = isJoy ? "#ef4444" : "#f97316";
+          ctx3d.fill();
         }
       }
     }
@@ -1518,6 +1534,14 @@
     bgripr.textContent = `Grip: ${sim.handGripMode ? "ON" : "OFF"}`;
     bgripr.className = `btn btn-sm ${sim.handGripMode ? "btn-success" : ""}`;
 
+    const isHandle = sim.forceAt === "handle";
+    const bf1 = document.getElementById("btn-fpt");
+    bf1.textContent = `Force At: ${isHandle ? "Handle" : "Tip"}`;
+    bf1.className = `btn ${isHandle ? "" : "btn-danger"}`;
+    const bf2 = document.getElementById("btn-bump-fpt");
+    bf2.textContent = `Apply At: ${isHandle ? "Handle (Outside)" : "Tip (Inside)"}`;
+    bf2.className = `btn btn-sm ${isHandle ? "" : "btn-danger"}`;
+
     const br = document.getElementById("btn-rlock");
     br.textContent = `Depth r: ${sim.rLocked ? "Locked" : "Free"}`;
     br.className = `btn ${sim.rLocked ? "btn-primary" : ""}`;
@@ -1559,8 +1583,14 @@
   };
   document.getElementById("btn-ctrl").addEventListener("click", toggleCtrl);
   document.getElementById("btn-gp-ctrl").addEventListener("click", toggleCtrl);
+  const toggleForceAt = () => {
+    sim.forceAt = sim.forceAt === "handle" ? "tip" : "handle";
+    syncButtons();
+  };
   document.getElementById("btn-grip").addEventListener("click", toggleGrip);
   document.getElementById("btn-gp-grip").addEventListener("click", toggleGrip);
+  document.getElementById("btn-fpt").addEventListener("click", toggleForceAt);
+  document.getElementById("btn-bump-fpt").addEventListener("click", toggleForceAt);
   document.getElementById("btn-rlock").addEventListener("click", () => { sim.rLocked = !sim.rLocked; syncButtons(); });
   document.getElementById("btn-gov").addEventListener("click", toggleGov);
   document.getElementById("btn-gp-gov").addEventListener("click", toggleGov);
@@ -1604,27 +1634,31 @@
     document.getElementById("lbl-zs").textContent = `×${sim.zoneScale.toFixed(2)}`;
   });
 
-  // Exact bump forces matching labels & paper Fig. 5
+  // Exact bump forces applied at the selected end of the fulcrum (Handle vs Tip)
   document.querySelectorAll(".bump-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       const kind = btn.dataset.bump;
-      const rNow = sim.x[0];
+      const isHandle = sim.forceAt === "handle";
+      const lever = isHandle ? -Math.max(P.L - sim.x[0], 0.04) : Math.max(sim.x[0], 0.04);
+      const tag = isHandle ? "Handle" : "Tip";
       const { er, et, ep } = basis(sim.x[1], sim.x[2]);
       if (kind === "lat_pos") {
-        sim.bump = { force: [0, 1.0 * rNow, 0], timer: 0.25, label: "Lateral +1.0 N", vec3: et };
+        sim.bump = { force: [0, 1.0 * lever, 0], timer: 0.25, label: `${tag} Lateral +1.0 N`, vec3: et };
       } else if (kind === "lat_neg") {
-        sim.bump = { force: [0, -1.0 * rNow, 0], timer: 0.25, label: "Lateral −1.0 N", vec3: vScale(et, -1) };
+        sim.bump = { force: [0, -1.0 * lever, 0], timer: 0.25, label: `${tag} Lateral −1.0 N`, vec3: vScale(et, -1) };
       } else if (kind === "tilt") {
-        sim.bump = { force: [0, 0.20, 0], timer: 0.05, label: "Tilt 0.20 N·m (50 ms)", vec3: et };
+        const sgn = isHandle ? -1 : 1;
+        sim.bump = { force: [0, 0.20 * sgn, 0], timer: 0.05, label: `${tag} Tilt 0.20 N·m`, vec3: et };
       } else if (kind === "axial_in") {
-        sim.bump = { force: [2.0, 0, 0], timer: 0.30, label: "Axial +2.0 N", vec3: er };
+        sim.bump = { force: [2.0, 0, 0], timer: 0.30, label: `${tag} Axial +2.0 N`, vec3: er };
       } else if (kind === "axial_out") {
-        sim.bump = { force: [-2.0, 0, 0], timer: 0.30, label: "Axial −2.0 N", vec3: vScale(er, -1) };
+        sim.bump = { force: [-2.0, 0, 0], timer: 0.30, label: `${tag} Axial −2.0 N`, vec3: vScale(er, -1) };
       } else if (kind === "random") {
         const fr = (Math.random() - 0.5) * 4.0;
-        const ft = (Math.random() - 0.5) * 0.40;
-        const fp = (Math.random() - 0.5) * 0.25;
-        sim.bump = { force: [fr, ft, fp], timer: 0.20, label: "Random Jolt!", vec3: vUnit(vAdd(vScale(er, fr*0.2), vAdd(vScale(et, ft*4), vScale(ep, fp*4)))) };
+        const ft = (Math.random() - 0.5) * 2.5;
+        const fp = (Math.random() - 0.5) * 2.0;
+        const sinTh = Math.max(Math.abs(Math.sin(sim.x[1])), 0.15);
+        sim.bump = { force: [fr, ft * lever, fp * lever * sinTh], timer: 0.20, label: `${tag} Random Jolt!`, vec3: vUnit(vAdd(vScale(er, fr*0.2), vAdd(vScale(et, ft), vScale(ep, fp)))) };
       }
     });
   });
@@ -1830,16 +1864,15 @@
     joyLine.setAttribute("y2", sy.toFixed(1));
     joyLine.setAttribute("opacity", norm > 0.04 ? "1" : "0");
 
-    // Progressive force curve applied at the PROXIMAL HANDLE outside the patient:
-    // p_handle = -(L - r) e_r  =>  generalized torques invert across the trocar fulcrum!
+    // Progressive force curve applied at the selected end of the fulcrum (Handle vs Tip)
     const maxForceN = 6.0;
     const forceMag = maxForceN * (0.25 * norm + 0.75 * norm * norm);
     const fThetaN = uy * forceMag;
     const fPhiN = ux * forceMag;
-    const lever = Math.max(P.L - sim.x[0], 0.04); // proximal lever arm (L - r)
+    const isHandle = sim.forceAt === "handle";
+    const lever = isHandle ? -Math.max(P.L - sim.x[0], 0.04) : Math.max(sim.x[0], 0.04);
     const sinTh = Math.max(Math.abs(Math.sin(sim.x[1])), 0.15);
-    // Fulcrum inversion: pushing the handle in +e_theta produces torque -(L - r) * F_theta
-    sim.joyForce = [0, -fThetaN * lever, -fPhiN * lever * sinTh];
+    sim.joyForce = [0, fThetaN * lever, fPhiN * lever * sinTh];
     sim.joyMagN = forceMag;
     const { et, ep } = basis(sim.x[1], sim.x[2]);
     sim.joyVec3 = vUnit(vAdd(vScale(et, fThetaN), vScale(ep, fPhiN)));
