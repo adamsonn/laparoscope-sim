@@ -891,9 +891,10 @@
         const q = sim.x.slice(0, 3), qd = sim.x.slice(3, 6);
         const rNow = Math.max(q[0], 0.04);
         const sinTh = Math.max(Math.abs(Math.sin(q[1])), 0.15);
-        // Convert joystick force to gentle angular velocity command for the held hand
-        const dTh = clamp((sim.joyForce[1] / (6.0 * rNow)) * steerRate * dt, -0.02, 0.02);
-        const dPh = clamp((sim.joyForce[2] / (6.0 * rNow * sinTh)) * steerRate * dt, -0.03, 0.03);
+        // Convert handle joystick force to mirrored fulcrum angular velocity for the held hand
+        const lever = Math.max(P.L - q[0], 0.04);
+        const dTh = clamp((sim.joyForce[1] / (6.0 * lever)) * steerRate * dt, -0.02, 0.02);
+        const dPh = clamp((sim.joyForce[2] / (6.0 * lever * sinTh)) * steerRate * dt, -0.03, 0.03);
         sim.q_hand[1] = clamp(sim.q_hand[1] + dTh, 0.06, P.cone_max);
         sim.q_hand[2] = wrapPi(sim.q_hand[2] + dPh);
 
@@ -1185,6 +1186,23 @@
       ctx3d.strokeStyle = "#38bdf8";
       ctx3d.lineWidth = 2;
       ctx3d.stroke();
+
+      // Draw user's joystick force arrow on the proximal handle (outside the patient)
+      if (sim.joyMagN > 0.05) {
+        const arrowLen = 0.020 + 0.050 * Math.min(sim.joyMagN / 6.0, 1);
+        const e2 = proj.project(vAdd(pHandle, vScale(sim.joyVec3, arrowLen)));
+        if (e2) {
+          ctx3d.beginPath();
+          ctx3d.moveTo(h2.x, h2.y); ctx3d.lineTo(e2.x, e2.y);
+          ctx3d.strokeStyle = "#ef4444";
+          ctx3d.lineWidth = 3.5;
+          ctx3d.stroke();
+          ctx3d.beginPath();
+          ctx3d.arc(e2.x, e2.y, 3.5, 0, Math.PI * 2);
+          ctx3d.fillStyle = "#ef4444";
+          ctx3d.fill();
+        }
+      }
     }
 
     // Center of mass dot
@@ -1219,14 +1237,12 @@
       ctx3d.lineWidth = 1.5;
       ctx3d.stroke();
 
-      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01 || sim.joyMagN > 0.05) {
-        const arrowDir = sim.joyMagN > 0.05 ? sim.joyVec3 : sim.bump.vec3;
-        const arrowLen = sim.joyMagN > 0.05 ? 0.016 + 0.044 * Math.min(sim.joyMagN / 6.0, 1) : 0.035;
-        const e2 = proj.project(vAdd(pTip, vScale(arrowDir, arrowLen)));
+      if (sim.bump.timer > 0 || vNorm(sim.dragBumpForce) > 0.01) {
+        const e2 = proj.project(vAdd(pTip, vScale(sim.bump.vec3, 0.035)));
         if (e2) {
           ctx3d.beginPath();
           ctx3d.moveTo(tip2.x, tip2.y); ctx3d.lineTo(e2.x, e2.y);
-          ctx3d.strokeStyle = "#ef4444";
+          ctx3d.strokeStyle = "#f97316";
           ctx3d.lineWidth = 3;
           ctx3d.stroke();
         }
@@ -1814,14 +1830,16 @@
     joyLine.setAttribute("y2", sy.toFixed(1));
     joyLine.setAttribute("opacity", norm > 0.04 ? "1" : "0");
 
-    // Progressive force curve: fine control near center, up to 6.0 N at full deflection
+    // Progressive force curve applied at the PROXIMAL HANDLE outside the patient:
+    // p_handle = -(L - r) e_r  =>  generalized torques invert across the trocar fulcrum!
     const maxForceN = 6.0;
     const forceMag = maxForceN * (0.25 * norm + 0.75 * norm * norm);
     const fThetaN = uy * forceMag;
     const fPhiN = ux * forceMag;
-    const rNow = sim.x[0];
+    const lever = Math.max(P.L - sim.x[0], 0.04); // proximal lever arm (L - r)
     const sinTh = Math.max(Math.abs(Math.sin(sim.x[1])), 0.15);
-    sim.joyForce = [0, fThetaN * rNow, fPhiN * rNow * sinTh];
+    // Fulcrum inversion: pushing the handle in +e_theta produces torque -(L - r) * F_theta
+    sim.joyForce = [0, -fThetaN * lever, -fPhiN * lever * sinTh];
     sim.joyMagN = forceMag;
     const { et, ep } = basis(sim.x[1], sim.x[2]);
     sim.joyVec3 = vUnit(vAdd(vScale(et, fThetaN), vScale(ep, fPhiN)));
