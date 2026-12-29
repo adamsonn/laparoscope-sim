@@ -1325,35 +1325,77 @@
     const camUp = vUnit(vCross(camRight, fwd));
     const f = R / Math.tan((P.fov_deg * 0.5) * Math.PI / 180);
 
-    function projCam(p) {
+    const zNear = 0.014;
+    function toCamSpace(p) {
       const d = vSub(p, pTip);
-      const zc = vDot(d, fwd);
-      if (zc < 0.008) return null;
-      return { x: cx + (vDot(d, camRight) / zc) * f, y: cy - (vDot(d, camUp) / zc) * f, z: zc };
+      return [vDot(d, camRight), vDot(d, camUp), vDot(d, fwd)];
+    }
+    function projectCamSpace(c) {
+      const z = Math.max(c[2], zNear);
+      return { x: cx + (c[0] / z) * f, y: cy - (c[1] / z) * f, z };
+    }
+    // Clip a 3D segment in camera space against z >= zNear
+    function clipSegmentNear(ca, cb) {
+      const za = ca[2], zb = cb[2];
+      if (za < zNear && zb < zNear) return null;
+      let a = ca, b = cb;
+      if (za < zNear) {
+        const t = (zNear - za) / (zb - za);
+        a = [ca[0] + t * (cb[0] - ca[0]), ca[1] + t * (cb[1] - ca[1]), zNear];
+      } else if (zb < zNear) {
+        const t = (zNear - zb) / (za - zb);
+        b = [cb[0] + t * (ca[0] - cb[0]), cb[1] + t * (ca[1] - cb[1]), zNear];
+      }
+      return [a, b];
     }
 
     const items = [];
+    let contactTint = null;
     for (const st of sim.scene) {
       const distMm = structDist(st, pTip) * 1000;
+      if (distMm <= 1.5 && (!contactTint || distMm < contactTint.distMm)) {
+        contactTint = { st, distMm };
+      }
       if (st.kind === "ellipsoid") {
-        const pts = sampleEllipsoidPoints(st).map(projCam).filter(Boolean);
-        const c2 = projCam(st.a);
-        if (!c2 && pts.length < 4) continue;
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, zSum = 0;
-        const all = c2 ? [c2, ...pts] : pts;
-        for (const p of all) {
-          if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
-          if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
-          zSum += p.z;
+        // Compute camera-space center and bounded projection (never explodes near zNear)
+        const cc = toCamSpace(st.a);
+        const maxAxis = Math.max(st.b[0], st.b[1], st.b[2]);
+        if (cc[2] < -maxAxis) continue; // completely behind lens
+        const zCenter = Math.max(cc[2], zNear);
+        const c2 = projectCamSpace([cc[0], cc[1], zCenter]);
+        // Project only surface points safely in front of zNear, clamped to viewport bounds
+        const pts = [];
+        for (const sp3 of sampleEllipsoidPoints(st)) {
+          const cs = toCamSpace(sp3);
+          if (cs[2] < zNear) continue;
+          const pr = projectCamSpace(cs);
+          if (Math.abs(pr.x - cx) < R * 3.0 && Math.abs(pr.y - cy) < R * 3.0) pts.push(pr);
         }
-        const zAvg = zSum / all.length;
-        const ex = 0.5*(minX+maxX), ey = 0.5*(minY+maxY);
-        const rx = Math.max(8, 0.5*(maxX-minX)), ry = Math.max(8, 0.5*(maxY-minY));
+        let ex = c2.x, ey = c2.y, rx, ry;
+        if (pts.length >= 4) {
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (const p of pts) {
+            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+          }
+          ex = clamp(0.5 * (minX + maxX), cx - R * 1.6, cx + R * 1.6);
+          ey = clamp(0.5 * (minY + maxY), cy - R * 1.6, cy + R * 1.6);
+          rx = clamp(0.5 * (maxX - minX), 8, R * 1.65);
+          ry = clamp(0.5 * (maxY - minY), 8, R * 1.65);
+        } else {
+          // Fallback bounded sphere projection when right up against the surface
+          const rApprox = clamp((Math.min(st.b[0], st.b[1], st.b[2]) / zCenter) * f, 10, R * 1.5);
+          ex = clamp(c2.x, cx - R * 1.4, cx + R * 1.4);
+          ey = clamp(c2.y, cy - R * 1.4, cy + R * 1.4);
+          rx = rApprox; ry = rApprox;
+        }
+        const zSort = Math.max(distMm / 1000, 0.001);
         items.push({
-          z: zAvg, st, distMm, labelPt: { x: ex, y: ey },
+          z: zSort, st, distMm, labelPt: { x: ex, y: ey },
           draw() {
-            const illum = clamp(1.15 - zAvg * 4.0, 0.35, 1.0);
-            const grad = ctxCam.createRadialGradient(ex - rx*0.2, ey - ry*0.2, rx*0.08, ex, ey, Math.max(rx, ry));
+            const illum = clamp(1.15 - zCenter * 3.5, 0.38, 1.0);
+            const rMax = Math.max(rx, ry, 1);
+            const grad = ctxCam.createRadialGradient(ex - rx*0.2, ey - ry*0.2, rMax*0.08, ex, ey, rMax);
             grad.addColorStop(0, st.hi);
             grad.addColorStop(1, st.color);
             ctxCam.save();
@@ -1370,23 +1412,39 @@
           },
         });
       } else {
-        const pa = projCam(st.a), pb = projCam(st.b);
-        if (!pa || !pb) continue;
-        const zm = 0.5 * (pa.z + pb.z);
-        const radPx = Math.max(4, (st.r / zm) * f);
+        // Clip capsule against near plane and split into 5 sub-segments for smooth close-up perspective
+        const clipped = clipSegmentNear(toCamSpace(st.a), toCamSpace(st.b));
+        if (!clipped) continue;
+        const [ca, cb] = clipped;
+        const segs = [];
+        const N = 5;
+        for (let i = 0; i < N; i++) {
+          const t0 = i / N, t1 = (i + 1) / N;
+          const p0c = [ca[0] + t0*(cb[0]-ca[0]), ca[1] + t0*(cb[1]-ca[1]), ca[2] + t0*(cb[2]-ca[2])];
+          const p1c = [ca[0] + t1*(cb[0]-ca[0]), ca[1] + t1*(cb[1]-ca[1]), ca[2] + t1*(cb[2]-ca[2])];
+          const zm = Math.max(0.5 * (p0c[2] + p1c[2]), zNear);
+          const radPx = clamp((st.r / zm) * f, 3, R * 0.65);
+          segs.push({ p0: projectCamSpace(p0c), p1: projectCamSpace(p1c), zm, radPx });
+        }
+        const midSeg = segs[Math.floor(N / 2)];
+        const labelPt = { x: 0.5*(midSeg.p0.x + midSeg.p1.x), y: 0.5*(midSeg.p0.y + midSeg.p1.y) };
+        const zSort = Math.min(...segs.map(s => s.zm));
         items.push({
-          z: zm, st, distMm, labelPt: { x: 0.5*(pa.x+pb.x), y: 0.5*(pa.y+pb.y) },
+          z: zSort, st, distMm, labelPt,
           draw() {
             ctxCam.save();
             ctxCam.lineCap = "round";
-            ctxCam.beginPath();
-            ctxCam.moveTo(pa.x, pa.y); ctxCam.lineTo(pb.x, pb.y);
-            ctxCam.strokeStyle = st.color;
-            ctxCam.lineWidth = radPx * 2;
-            ctxCam.stroke();
-            ctxCam.strokeStyle = st.hi;
-            ctxCam.lineWidth = radPx * 0.65;
-            ctxCam.stroke();
+            // Draw back-to-front along the capsule
+            segs.slice().sort((a, b) => b.zm - a.zm).forEach(seg => {
+              ctxCam.beginPath();
+              ctxCam.moveTo(seg.p0.x, seg.p0.y); ctxCam.lineTo(seg.p1.x, seg.p1.y);
+              ctxCam.strokeStyle = st.color;
+              ctxCam.lineWidth = seg.radPx * 2;
+              ctxCam.stroke();
+              ctxCam.strokeStyle = st.hi;
+              ctxCam.lineWidth = seg.radPx * 0.65;
+              ctxCam.stroke();
+            });
             ctxCam.restore();
           },
         });
@@ -1394,6 +1452,19 @@
     }
     items.sort((a, b) => b.z - a.z);
     for (const it of items) it.draw();
+
+    // Soft realistic lens-contact tissue glow when tip presses right up against an organ
+    if (contactTint) {
+      const alpha = clamp((1.5 - contactTint.distMm) / 4.0, 0.15, 0.68);
+      ctxCam.save();
+      ctxCam.globalAlpha = alpha;
+      const cGrad = ctxCam.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+      cGrad.addColorStop(0, contactTint.st.hi);
+      cGrad.addColorStop(1, contactTint.st.color);
+      ctxCam.fillStyle = cGrad;
+      ctxCam.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctxCam.restore();
+    }
 
     if (sim.hudOn) {
       ctxCam.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
