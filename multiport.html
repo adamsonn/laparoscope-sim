@@ -250,10 +250,13 @@
       </div>
 
       <div class="gp-col">
-        <div class="gp-title">Steer Joystick (θ, φ)</div>
+        <div class="gp-title">Steer Joystick (Hand Frame)</div>
         <div id="gp-joy" class="joy-base" aria-label="2D steering joystick">
-          <div class="joy-cross-h"></div>
-          <div class="joy-cross-v"></div>
+          <div id="gp-joy-axes" style="position:absolute;inset:0;pointer-events:none;">
+            <div class="joy-cross-h"></div>
+            <div class="joy-cross-v"></div>
+            <div style="position:absolute;top:5px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:700;color:#38bdf8;">▲ UP</div>
+          </div>
           <div id="gp-puck" class="joy-puck">MOVE</div>
         </div>
         <div class="gp-readout" id="gp-joy-out">θ 29° · φ -138°</div>
@@ -623,6 +626,8 @@
     document.getElementById("gp-crit").style.top = `${(1 - critPct) * 84 + 8}%`;
     const psiDeg = Math.round(((a.psi || 0) * 180) / Math.PI);
     document.getElementById("gp-rotor").style.transform = `rotate(${psiDeg}deg)`;
+    const joyAxes = document.getElementById("gp-joy-axes");
+    if (joyAxes) joyAxes.style.transform = `rotate(${psiDeg}deg)`;
     document.getElementById("gp-hub").textContent = `${psiDeg}°`;
     document.getElementById("gp-joy-out").textContent = `θ ${(a.th * 180 / Math.PI).toFixed(0)}° · φ ${(a.ph * 180 / Math.PI).toFixed(0)}°`;
     const puck = document.getElementById("gp-puck");
@@ -1150,8 +1155,13 @@
       const pArm = getPilot();
       if (pArm) {
         autoTarget = null;
-        const nTh = clamp(pArm.th + joyVec[1] * 0.85 * dt, 0.04, alphaMax);
-        const nPh = pArm.ph - joyVec[0] * 1.15 * dt;
+        // Rotate joystick input into the rolled hand/camera reference frame (psi)
+        const psi = pArm.psi || 0;
+        const cp = Math.cos(psi), sp = Math.sin(psi);
+        const rx = joyVec[0] * cp - joyVec[1] * sp;
+        const ry = joyVec[0] * sp + joyVec[1] * cp;
+        const nTh = clamp(pArm.th + ry * 0.85 * dt, 0.04, alphaMax);
+        const nPh = pArm.ph - rx * 1.15 * dt;
         if (pArm.id === "grip") {
           pArm.pidOn = true;
           moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
