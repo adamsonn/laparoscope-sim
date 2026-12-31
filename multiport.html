@@ -153,6 +153,8 @@
       <p class="sub">Place trocar ports anywhere, deploy a PID camera robot, stack assisted robots, and pilot the <strong>gripper</strong> toward the CBD under the Eq. (12) safety governor. · <a href="index.html">← Single-Scope Dynamics Sim</a></p>
     </div>
     <div class="row">
+      <button class="btn" id="btnLidar">LiDAR Map: OFF</button>
+      <button class="btn" id="btnClearMap" style="display:none;">Clear Map</button>
       <button class="btn green" id="btnAddBot">+ Add Gripper 2 (max 3)</button>
       <button class="btn" id="btnReset">Reset Scene</button>
     </div>
@@ -397,6 +399,9 @@
   let botCounter = 1;
   let noiseOn = false;
   let noiseAmpN = 1.2;
+  let lidarOn = false;
+  let lidarPts = []; // {p:[x,y,z], n:[nx,ny,nz], spec:0..1, color}
+  const LIDAR_MAX = 420;
   // Box-Muller Gaussian white noise generator
   function randn() {
     let u = 0, v = 0;
@@ -829,6 +834,63 @@
     syncGamepadUI();
   };
   document.getElementById("btnReset").onclick = resetScene;
+  document.getElementById("btnLidar").onclick = e => {
+    lidarOn = !lidarOn;
+    e.target.textContent = lidarOn ? "LiDAR Map: ON" : "LiDAR Map: OFF";
+    e.target.classList.toggle("primary", lidarOn);
+    document.getElementById("btnClearMap").style.display = lidarOn ? "" : "none";
+  };
+  document.getElementById("btnClearMap").onclick = () => { lidarPts = []; };
+
+  // Simulated 3D LiDAR + 2-light Blinn-Phong specular normal estimator from camera tip
+  function scanLidarFrame() {
+    if (!lidarOn) return;
+    const cam = getAgent("cam");
+    const camTip = tipOf(cam);
+    const f = sphToDir(cam.th, cam.ph);
+    let right = cross(f, [0, 0, 1]);
+    if (norm(right) < 1e-4) right = [1, 0, 0];
+    right = normalize(right);
+    const up = normalize(cross(right, f));
+    const cp = Math.cos(cam.psi || 0), sp = Math.sin(cam.psi || 0);
+    const rRot = add(mul(right, cp), mul(up, sp));
+    const uRot = add(mul(right, -sp), mul(up, cp));
+    // Two endoscopic light sources flanking the lens (+-1 cm)
+    const lights = [add(camTip, mul(rRot, -0.01)), add(camTip, mul(rRot, 0.01))];
+    const tanHalf = Math.tan(fovHalf);
+    for (let iu = -2; iu <= 2; iu++) {
+      for (let iv = -1; iv <= 1; iv++) {
+        const u = iu * 0.34 + (Math.random() - 0.5) * 0.12;
+        const v = iv * 0.42 + (Math.random() - 0.5) * 0.12;
+        const ray = normalize(add(add(f, mul(rRot, u * tanHalf)), mul(uRot, v * tanHalf)));
+        // Simple sphere-tracing march
+        let t = 0.015;
+        for (let step = 0; step < 20; step++) {
+          const p = add(camTip, mul(ray, t));
+          let minD = Infinity, hitSt = null;
+          for (const st of SCENE) {
+            const d = distStruct(st, p);
+            if (d < minD) { minD = d; hitSt = st; }
+          }
+          if (minD < 0.0025 && hitSt) {
+            const n = normalStruct(hitSt, p);
+            const vDir = mul(ray, -1);
+            let spec = 0;
+            for (const lt of lights) {
+              const lDir = normalize(sub(lt, p));
+              const hVec = normalize(add(lDir, vDir));
+              spec = Math.max(spec, Math.pow(Math.max(0, dot(n, hVec)), 24));
+            }
+            lidarPts.push({ p, n, spec, color: hitSt.color });
+            if (lidarPts.length > LIDAR_MAX) lidarPts.shift();
+            break;
+          }
+          t += Math.max(0.004, minD * 0.85);
+          if (t > 0.22) break;
+        }
+      }
+    }
+  }
   document.getElementById("btnAddBot").onclick = () => {
     // Hard cap: max 3 total players/arms (1 Camera + 2 Grippers)
     if (agents.length >= 3) {
@@ -1133,6 +1195,26 @@
           if (isHit) {
             ctxTop.fillStyle = "#fca5a5"; ctxTop.font = "bold 9px sans-serif";
             ctxTop.fillText("HIT " + wc.st.name.toUpperCase(), qp[0] + 12, qp[1] + 3);
+          }
+        }
+      }
+    }
+
+    // Live simulated LiDAR point cloud + specular glint normals
+    if (lidarOn && lidarPts.length) {
+      for (const lp of lidarPts) {
+        const q = p3(lp.p);
+        if (!q) continue;
+        const isGlint = lp.spec > 0.45;
+        ctxTop.fillStyle = isGlint ? "#ffffff" : lp.color;
+        ctxTop.beginPath();
+        ctxTop.arc(q[0], q[1], isGlint ? 2.6 : 1.7, 0, Math.PI * 2);
+        ctxTop.fill();
+        if (isGlint) {
+          const qn = p3(add(lp.p, mul(lp.n, 0.014)));
+          if (qn) {
+            ctxTop.strokeStyle = "#38bdf8"; ctxTop.lineWidth = 1.1;
+            ctxTop.beginPath(); ctxTop.moveTo(q[0], q[1]); ctxTop.lineTo(qn[0], qn[1]); ctxTop.stroke();
           }
         }
       }
@@ -1454,6 +1536,7 @@
     const dt = Math.min(0.04, (now - lastT) / 1000);
     lastT = now;
     step(dt);
+    if (lidarOn) scanLidarFrame();
     if (topViewMode === "3d") draw3DScene();
     else drawTop();
     drawCam();
