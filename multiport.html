@@ -508,7 +508,8 @@
     const subSteps = 4, h = dt / subSteps;
     for (let s = 0; s < subSteps; s++) {
       const r = a.r, th = a.th, ph = a.ph;
-      const vr = a.rLocked ? 0 : a.vr, vth = a.vth, vph = a.vph;
+      const heldR = (wheelDrag && wheelTargetR !== null && a.id === pilotId);
+      const vr = (a.rLocked || heldR) ? 0 : a.vr, vth = a.vth, vph = a.vph;
       const sc = s_c(r), I = I_r(r), Ip = 2 * PHYS.M * sc;
       const sth = Math.sin(th), cth = Math.cos(th), s2 = Math.max(sth * sth, 1e-4);
 
@@ -555,14 +556,14 @@
 
       // Euler-Lagrange accelerations (Eqs. 6-8)
       const Ffric = PHYS.F_c * Math.tanh(vr / 1e-3) + PHYS.c_a * vr;
-      const ar = a.rLocked ? 0 : (PHYS.M * sc * (vth * vth + s2 * vph * vph) + PHYS.M * PHYS.g * cth + Fr + FrN - PHYS.F_p - Ffric + FtipR) / PHYS.M;
+      const ar = (a.rLocked || heldR) ? 0 : (PHYS.M * sc * (vth * vth + s2 * vph * vph) + PHYS.M * PHYS.g * cth + Fr + FrN - PHYS.F_p - Ffric + FtipR) / PHYS.M;
       const ath = (-Ip * vr * vth + I * sth * cth * vph * vph - PHYS.M * PHYS.g * sc * sth - PHYS.k_w * th - PHYS.c_w * vth + tauTh + tauThN + tauTipTh) / I;
       const aph = (-Ip * vr * s2 * vph - 2 * I * sth * cth * vth * vph - PHYS.c_w * s2 * vph + tauPh + tauPhN + tauTipPh) / (I * s2);
 
-      a.vr = a.rLocked ? 0 : vr + ar * h;
+      a.vr = (a.rLocked || heldR) ? 0 : vr + ar * h;
       a.vth = vth + ath * h;
       a.vph = vph + aph * h;
-      a.r += a.vr * h;
+      a.r = heldR ? wheelTargetR : a.r + a.vr * h;
       a.th += a.vth * h;
       a.ph += a.vph * h;
 
@@ -772,20 +773,26 @@
   // Tactile Depth Scroll Wheel (mouse + touch)
   const gpWheel = document.getElementById("gp-wheel");
   let wheelDrag = false;
+  let wheelTargetR = null;
   function setWheelFromY(clientY) {
     const rect = gpWheel.getBoundingClientRect();
     const frac = clamp(1 - (clientY - rect.top) / rect.height, 0, 1);
     const a = getPilot();
     if (!a) return;
     autoTarget = null;
-    const targetR = 0.03 + frac * (reachMax - 0.03);
-    if (a.id === "grip") { moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
-    else { a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
+    const zFloorMax = (Z_FLOOR - a.port[2]) / Math.max(Math.cos(a.th), 0.1);
+    const maxR = Math.min(reachMax, zFloorMax);
+    const targetR = clamp(0.03 + frac * (maxR - 0.03), 0.03, maxR);
+    wheelTargetR = targetR;
+    a.vr = 0; // cancel residual axial momentum so wheel never bounces
+    if (a.qRef) a.qRef[0] = targetR;
+    a.r = targetR;
     syncGamepadUI();
   }
   gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
   gpWheel.addEventListener("pointermove", e => { if (wheelDrag) setWheelFromY(e.clientY); });
-  gpWheel.addEventListener("pointerup", () => { wheelDrag = false; });
+  gpWheel.addEventListener("pointerup", () => { wheelDrag = false; wheelTargetR = null; });
+  gpWheel.addEventListener("pointercancel", () => { wheelDrag = false; wheelTargetR = null; });
 
   // Tactile Roll Dial (mouse + touch)
   const gpDial = document.getElementById("gp-dial");
