@@ -296,6 +296,7 @@
           <button class="btn" id="gp-btn-rlock" style="padding:5px 9px;font-size:11px;">r: Free</button>
           <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: OFF</button>
           <button class="btn" id="gp-btn-noise" style="padding:5px 9px;font-size:11px;">Noise: OFF</button>
+          <button class="btn" id="gp-btn-reset-arm" style="padding:5px 9px;font-size:11px;">Reset Arm</button>
         </div>
         <div id="slNoiseWrap" style="width:100%;max-width:240px;margin-top:4px;">
           <label style="font-size:10.5px;">Handle Noise <span class="val" id="valNoise">0.36 N</span></label>
@@ -505,6 +506,12 @@
   function stepLagrangianArm(a, dt, q_ref, pidOn) {
     if (a.vr === undefined) { a.vr = 0; a.vth = 0; a.vph = 0; }
     if (a.rLocked === undefined) a.rLocked = false;
+    // When the user's hand is gripping the Depth Scroll Wheel, hold the arm rock-steady (zero bounce!)
+    if (wheelDrag && a.id === pilotId) {
+      a.vr = 0; a.vth = 0; a.vph = 0;
+      if (wheelTargetR !== null) a.r = wheelTargetR;
+      return;
+    }
     const subSteps = 4, h = dt / subSteps;
     for (let s = 0; s < subSteps; s++) {
       const r = a.r, th = a.th, ph = a.ph;
@@ -780,9 +787,10 @@
     const a = getPilot();
     if (!a) return;
     autoTarget = null;
+    // Fixed linear range [0.03, reachMax] so thumb position NEVER jumps or bounces with tilt!
+    let targetR = 0.03 + frac * (reachMax - 0.03);
     const zFloorMax = (Z_FLOOR - a.port[2]) / Math.max(Math.cos(a.th), 0.1);
-    const maxR = Math.min(reachMax, zFloorMax);
-    let targetR = clamp(0.03 + frac * (maxR - 0.03), 0.03, maxR);
+    targetR = clamp(targetR, 0.03, Math.min(reachMax, zFloorMax));
     // One-way safety ladder: pulling back (targetR < a.r) is ALWAYS allowed; pushing forward respects Safety mode!
     if (govMode !== "none" && targetR > a.r) {
       const dir = sphToDir(a.th, a.ph);
@@ -791,9 +799,9 @@
       targetR = a.r + Math.max(0, dot(vSafe, dir));
     }
     wheelTargetR = targetR;
-    a.vr = 0; // cancel residual axial momentum so wheel never bounces
-    if (a.qRef) a.qRef[0] = targetR;
+    a.vr = 0; a.vth = 0; a.vph = 0;
     a.r = targetR;
+    if (a.qRef) a.qRef[0] = targetR;
     syncGamepadUI();
   }
   gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
@@ -877,6 +885,19 @@
     if (a.rLocked) a.vr = 0;
     syncGamepadUI();
   };
+  document.getElementById("gp-btn-reset-arm").addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation();
+    const a = getPilot();
+    if (!a) return;
+    autoTarget = null;
+    a.vr = 0; a.vth = 0; a.vph = 0; a.psi = 0;
+    if (a.id === "cam") { a.r = 0.095; a.th = 0.34; a.ph = -0.62; }
+    else if (a.id === "grip") { a.r = 0.065; a.th = 0.60; a.ph = -2.85; }
+    else { a.r = 0.14; a.th = 0.45; a.ph = -1.5; }
+    a.qRef = [a.r, a.th, a.ph];
+    syncGamepadUI();
+    if (a.id === "grip") syncGripperSliders();
+  });
   document.getElementById("gp-btn-noise").onclick = e => {
     noiseOn = !noiseOn;
     e.target.textContent = noiseOn ? "Noise: ON" : "Noise: OFF";
