@@ -43,9 +43,13 @@
     .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
     .btn.green { background: #15803d; border-color: #16a34a; color: #fff; }
     .btn.danger { background: #991b1b; border-color: #dc2626; color: #fff; }
-    .grid-views { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+    .grid-views { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; }
+    .grid-views.solo { grid-template-columns: 1fr; }
     .grid-ctrl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-    @media (max-width: 900px) { .grid-views { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      .grid-views { grid-template-columns: 1fr 1fr; gap: 6px; }
+      .grid-views canvas { height: 220px; }
+    }
     canvas { width: 100%; height: 390px; display: block; border-radius: 8px; background: #0b1016; border: 1px solid var(--border); }
     .view-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
     .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
@@ -182,11 +186,11 @@
     <div class="stat"><div class="k">Active Robots / Ports</div><div class="v" id="stBots">2</div></div>
   </div>
 
-  <!-- Dual Views -->
-  <div class="grid-views">
-    <div class="card">
+  <!-- Dual Views (side-by-side on desktop AND mobile; 3D pane toggleable) -->
+  <div id="viewsGrid" class="grid-views">
+    <div id="pane3d" class="card">
       <div class="view-hdr">
-        <span id="leftTitle">3D Scene <span style="color:var(--muted);font-weight:400">(drag to orbit · scroll to zoom)</span></span>
+        <span id="leftTitle">3D Scene <span style="color:var(--muted);font-weight:400">(drag · scroll)</span></span>
         <div class="row" style="gap:6px;">
           <button class="btn primary" id="btnTopMode" style="padding:3px 9px;font-size:11px;">View: 3D Orbit</button>
           <span style="font-size:11px"><span style="color:#ef4444">■</span> Obs &nbsp;<span style="color:#22c55e">■</span> Ctrl</span>
@@ -196,8 +200,11 @@
     </div>
     <div class="card">
       <div class="view-hdr">
-        <span>Live Endoscope View (PID Camera Feed)</span>
-        <span id="camBadge" class="badge green">PID AUTO-TRACK</span>
+        <span>Endoscope View</span>
+        <div class="row" style="gap:5px;">
+          <button class="btn" id="btnToggle3d" style="padding:3px 8px;font-size:11px;">Hide 3D</button>
+          <span id="camBadge" class="badge green">PID AUTO-TRACK</span>
+        </div>
       </div>
       <canvas id="cvCam"></canvas>
     </div>
@@ -233,7 +240,7 @@
           <button class="btn primary" id="gp-btn-jaws" style="padding:5px 9px;font-size:11px;">Jaws: Open</button>
           <button class="btn green" id="gp-btn-pid" style="padding:5px 9px;font-size:11px;">PID: ON</button>
           <button class="btn" id="gp-btn-rlock" style="padding:5px 9px;font-size:11px;">r: Free</button>
-          <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: ON</button>
+          <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: OFF</button>
           <button class="btn" id="gp-btn-noise" style="padding:5px 9px;font-size:11px;">Noise: OFF</button>
         </div>
         <div style="width:100%;max-width:240px;margin-top:4px;">
@@ -278,10 +285,10 @@
       <h3>Safety Governor &amp; PID Camera Robot</h3>
       <label>Safety Governor Mode</label>
       <select id="selGov">
-        <option value="directional" selected>Eq. (12) Directional (allows free retreat)</option>
+        <option value="none" selected>Off (default — unrestricted, shows breach check)</option>
+        <option value="directional">Eq. (12) Directional (allows free retreat)</option>
         <option value="vfi">VFI Normal-Projection (glides parallel)</option>
         <option value="isotropic">Isotropic Fixture (deadlocks in red!)</option>
-        <option value="none">Off (unrestricted — penetrates CBD)</option>
       </select>
       <label>PID Camera Robot Mode</label>
       <select id="selCam">
@@ -378,7 +385,8 @@
 
   // State
   let zoneScale = 1.0;
-  let govMode = "directional";
+  let govMode = "none";
+  let show3d = true;
   let camMode = "track";
   let jawsOpen = true;
   let lastSig = 1.0;
@@ -498,9 +506,17 @@
         const lo = st.red * zoneScale, hi = st.yellow * zoneScale;
         if (d < hi) {
           const n = normalStruct(st, p);
-          if (norm(n) < 1e-9) { lastSig = 0.0; return [0,0,0]; }
+          if (norm(n) < 1e-9) {
+            // Core fallback: allow radial retreat back toward the port even if normal is undefined
+            if (mode === "directional" && dot(vHat, normalize(sub(getAgent("grip").port, p))) > 0) continue;
+            lastSig = 0.0; return [0,0,0];
+          }
           if (mode === "directional" && dot(vHat, n) >= 0) continue;
-          if (d <= lo) { lastSig = 0.0; return [0,0,0]; }
+          if (d <= lo) {
+            // Already past safety barrier: directional mode still allows free outward retreat!
+            if (mode === "directional" && dot(vHat, n) >= -0.05) continue;
+            lastSig = 0.0; return [0,0,0];
+          }
           s = Math.min(s, (d - lo) / (hi - lo));
         }
       }
@@ -640,8 +656,8 @@
     if (!a) return;
     autoTarget = null;
     const targetR = 0.03 + frac * (reachMax - 0.03);
-    if (a.id === "grip") { moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
-    else { a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
+    if (a.id === "grip") { a.pidOn = true; moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
+    else { a.pidOn = true; a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
     syncGamepadUI();
   }
   gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
@@ -698,8 +714,20 @@
     const a = getPilot();
     if (!a) return;
     a.pidOn = !a.pidOn;
-    if (a.pidOn) a.qRef = [a.r, a.th, a.ph];
+    if (a.pidOn) {
+      // Cleanly re-acquire the arm from wherever it fell (no stuck velocity or windup)
+      a.vr = 0; a.vth = 0; a.vph = 0;
+      a.r = clamp(a.r, 0.04, reachMax - 0.01);
+      a.th = clamp(a.th, 0.05, alphaMax - 0.02);
+      a.qRef = [a.r, a.th, a.ph];
+    }
     syncGamepadUI();
+  };
+  document.getElementById("btnToggle3d").onclick = e => {
+    show3d = !show3d;
+    document.getElementById("pane3d").style.display = show3d ? "" : "none";
+    document.getElementById("viewsGrid").classList.toggle("solo", !show3d);
+    e.target.textContent = show3d ? "Hide 3D" : "Show 3D";
   };
   document.getElementById("gp-btn-rlock").onclick = () => {
     const a = getPilot();
@@ -770,7 +798,12 @@
     e.target.textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
   };
   document.getElementById("btnApproach").onclick = () => { autoTarget = add(CBD_MID, [0, 0, 0.008]); };
-  document.getElementById("btnRetreat").onclick = () => { autoTarget = [0.14, 0.01, 0.07]; };
+  document.getElementById("btnRetreat").onclick = () => {
+    const g = getAgent("grip");
+    g.pidOn = true; g.vr = 0; g.vth = 0; g.vph = 0;
+    autoTarget = [0.14, 0.01, 0.07];
+    syncGamepadUI();
+  };
   document.getElementById("btnReset").onclick = resetScene;
   document.getElementById("btnAddBot").onclick = () => {
     // Hard cap: max 3 total players/arms (1 Camera + 2 Grippers)
@@ -1120,9 +1153,11 @@
         const nTh = clamp(pArm.th + joyVec[1] * 0.85 * dt, 0.04, alphaMax);
         const nPh = pArm.ph - joyVec[0] * 1.15 * dt;
         if (pArm.id === "grip") {
+          pArm.pidOn = true;
           moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
           pArm.qRef = [pArm.r, pArm.th, pArm.ph];
         } else {
+          pArm.pidOn = true;
           pArm.th = nTh; pArm.ph = nPh;
           pArm.qRef = [pArm.r, pArm.th, pArm.ph];
           if (pArm.id === "cam" && camMode !== "manual") {
@@ -1161,7 +1196,8 @@
     }
     const zEl = document.getElementById("stZone");
     let zone = "GREEN", zCls = "green";
-    if (cbdClear < CBD.red * zoneScale) { zone = "RED"; zCls = "red"; }
+    if (cbdClear < 0) { zone = "BREACH!"; zCls = "red"; }
+    else if (cbdClear < CBD.red * zoneScale) { zone = "PASSED RED"; zCls = "red"; }
     else if (cbdClear < CBD.yellow * zoneScale) { zone = "YELLOW"; zCls = "yellow"; }
     document.getElementById("stClear").textContent = `${(cbdClear * 1000).toFixed(1)} mm`;
     zEl.innerHTML = `<span class="badge ${zCls}">${zone}</span>`;
