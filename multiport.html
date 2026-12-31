@@ -498,29 +498,48 @@
   function getAgent(id) { return agents.find(a => a.id === id); }
   function tipOf(a) { return add(a.port, mul(sphToDir(a.th, a.ph), a.r)); }
 
-  // Safety governor evaluation for a point p moving with desired Cartesian velocity vCmd
-  function applyGovernor(p, vCmd, mode) {
+  // Whole-shaft minimum signed distance against every organ (including liver!)
+  function worstShaftContact(a, samples = 12) {
+    const dir = sphToDir(a.th, a.ph);
+    let best = { d: Infinity, st: null, pt: tipOf(a), sFrac: 1.0 };
+    for (let i = 1; i <= samples; i++) {
+      const f = i / samples;
+      const pt = add(a.port, mul(dir, a.r * f));
+      for (const st of SCENE) {
+        const d = distStruct(st, pt);
+        if (d < best.d) best = { d, st, pt, sFrac: f };
+      }
+    }
+    return best;
+  }
+
+  // Safety governor evaluation across BOTH tip and shaft points (prevents liver/organ pass-through!)
+  function applyGovernor(p, vCmd, mode, arm = null) {
     if (mode === "none" || norm(vCmd) < 1e-9) { lastSig = 1.0; return vCmd; }
     const vHat = normalize(vCmd);
+    const dir = arm ? sphToDir(arm.th, arm.ph) : null;
+    const checkPts = arm
+      ? [0.25, 0.5, 0.75, 1.0].map(f => ({ pt: add(arm.port, mul(dir, arm.r * f)), v: mul(vCmd, f) }))
+      : [{ pt: p, v: vCmd }];
     if (mode === "isotropic" || mode === "directional") {
       let s = 1.0;
-      for (const st of SCENE) {
-        const d = distStruct(st, p);
-        const lo = st.red * zoneScale, hi = st.yellow * zoneScale;
-        if (d < hi) {
-          const n = normalStruct(st, p);
-          if (norm(n) < 1e-9) {
-            // Core fallback: allow radial retreat back toward the port even if normal is undefined
-            if (mode === "directional" && dot(vHat, normalize(sub(getAgent("grip").port, p))) > 0) continue;
-            lastSig = 0.0; return [0,0,0];
+      for (const cp of checkPts) {
+        for (const st of SCENE) {
+          const d = distStruct(st, cp.pt);
+          const lo = st.red * zoneScale, hi = st.yellow * zoneScale;
+          if (d < hi) {
+            const n = normalStruct(st, cp.pt);
+            if (norm(n) < 1e-9) {
+              if (mode === "directional" && dot(vHat, normalize(sub(getAgent("grip").port, cp.pt))) > 0) continue;
+              lastSig = 0.0; return [0,0,0];
+            }
+            if (mode === "directional" && dot(vHat, n) >= 0) continue;
+            if (d <= lo) {
+              if (mode === "directional" && dot(vHat, n) >= -0.05) continue;
+              lastSig = 0.0; return [0,0,0];
+            }
+            s = Math.min(s, (d - lo) / (hi - lo));
           }
-          if (mode === "directional" && dot(vHat, n) >= 0) continue;
-          if (d <= lo) {
-            // Already past safety barrier: directional mode still allows free outward retreat!
-            if (mode === "directional" && dot(vHat, n) >= -0.05) continue;
-            lastSig = 0.0; return [0,0,0];
-          }
-          s = Math.min(s, (d - lo) / (hi - lo));
         }
       }
       lastSig = s;
@@ -769,7 +788,7 @@
     const dn = norm(diff);
     if (dn < 1e-5) { lastSig = 1.0; return; }
     const vCmd = mul(normalize(diff), Math.min(dn / dt, maxSpeed));
-    const vSafe = applyGovernor(cur, vCmd, govMode);
+    const vSafe = applyGovernor(cur, vCmd, govMode, g);
     const next = add(cur, mul(vSafe, dt));
     const [nr, nth, nph] = dirToSph(sub(next, g.port));
     g.r = clamp(nr, 0.03, reachMax);
@@ -1102,6 +1121,21 @@
         ctxTop.fillStyle = a.color;
         ctxTop.beginPath(); ctxTop.arc(pt[0], pt[1], 4.5, 0, Math.PI * 2); ctxTop.fill();
       }
+      // Whole-shaft collision ring right in 3D view if touching/inside any organ (e.g. liver!)
+      const wc = worstShaftContact(a, 12);
+      if (wc.st && wc.d < wc.st.yellow * zoneScale) {
+        const qp = p3(wc.pt);
+        if (qp) {
+          const isHit = wc.d < 0;
+          ctxTop.strokeStyle = isHit ? "#ef4444" : wc.d < wc.st.red * zoneScale ? "#f97316" : "#facc15";
+          ctxTop.lineWidth = isHit ? 3 : 2;
+          ctxTop.beginPath(); ctxTop.arc(qp[0], qp[1], isHit ? 11 : 8, 0, Math.PI * 2); ctxTop.stroke();
+          if (isHit) {
+            ctxTop.fillStyle = "#fca5a5"; ctxTop.font = "bold 9px sans-serif";
+            ctxTop.fillText("HIT " + wc.st.name.toUpperCase(), qp[0] + 12, qp[1] + 3);
+          }
+        }
+      }
     }
   }
 
@@ -1195,21 +1229,24 @@
       stepLagrangianArm(a, dt, a.qRef, a.pidOn !== false);
     }
 
-    // Telemetry
+    // Telemetry: check ENTIRE SHAFT against EVERY organ (liver, gallbladder, ducts, portal vein!)
+    const worst = worstShaftContact(g, 12);
+    let force = 0;
     const gTip = tipOf(g);
-    const cbdClear = distStruct(CBD, gTip);
-    let minClear = Infinity, force = 0;
     for (const st of SCENE) {
       const d = distStruct(st, gTip);
-      minClear = Math.min(minClear, d);
       if (d < 0) force += st.k * (-d);
+    }
+    if (worst.d < 0 && worst.st && worst.d < distStruct(worst.st, gTip)) {
+      force = Math.max(force, worst.st.k * (-worst.d));
     }
     const zEl = document.getElementById("stZone");
     let zone = "GREEN", zCls = "green";
-    if (cbdClear < 0) { zone = "BREACH!"; zCls = "red"; }
-    else if (cbdClear < CBD.red * zoneScale) { zone = "PASSED RED"; zCls = "red"; }
-    else if (cbdClear < CBD.yellow * zoneScale) { zone = "YELLOW"; zCls = "yellow"; }
-    document.getElementById("stClear").textContent = `${(cbdClear * 1000).toFixed(1)} mm`;
+    const oName = worst.st ? worst.st.name.toUpperCase() : "ORGAN";
+    if (worst.d < 0) { zone = `${oName} BREACH!`; zCls = "red"; }
+    else if (worst.st && worst.d < worst.st.red * zoneScale) { zone = `${oName} RED`; zCls = "red"; }
+    else if (worst.st && worst.d < worst.st.yellow * zoneScale) { zone = `${oName} WARN`; zCls = "yellow"; }
+    document.getElementById("stClear").textContent = `${(worst.d * 1000).toFixed(1)} mm (${oName.toLowerCase()})`;
     zEl.innerHTML = `<span class="badge ${zCls}">${zone}</span>`;
     const fEl = document.getElementById("stForce");
     fEl.textContent = `${force.toFixed(2)} N`;
