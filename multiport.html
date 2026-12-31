@@ -256,7 +256,7 @@
         <span>Endoscope View</span>
         <div class="row" style="gap:5px;">
           <button class="btn" id="btnToggle3d" style="padding:3px 8px;font-size:11px;">Hide 3D</button>
-          <span id="camBadge" class="badge green">PID AUTO-TRACK</span>
+          <span id="camBadge" class="badge green">PID LOCK CBD</span>
         </div>
       </div>
       <canvas id="cvCam"></canvas>
@@ -348,8 +348,8 @@
       </select>
       <label>PID Camera Robot Mode</label>
       <select id="selCam">
-        <option value="track" selected>Auto-Track Gripper Tip (PID)</option>
-        <option value="cbd">Lock on CBD / Infundibulum (PID)</option>
+        <option value="cbd" selected>Lock on CBD / Infundibulum (PID)</option>
+        <option value="track">Auto-Track Gripper Tip (PID)</option>
         <option value="manual">Hold Current Pose</option>
       </select>
       <label>Zone Scale <span class="val" id="valZs">1.0×</span></label>
@@ -443,7 +443,7 @@
   let zoneScale = 1.0;
   let govMode = "none";
   let show3d = true;
-  let camMode = "track";
+  let camMode = "cbd";
   let jawsOpen = true;
   let lastSig = 1.0;
   let autoTarget = null;
