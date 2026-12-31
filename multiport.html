@@ -167,8 +167,11 @@
   <div class="grid-views">
     <div class="card">
       <div class="view-hdr">
-        <span>Top-Down Abdominal Map <span style="color:var(--muted);font-weight:400">(click to place selected port)</span></span>
-        <span style="font-size:11px"><span style="color:#ef4444">■</span> Observable only &nbsp;<span style="color:#22c55e">■</span> Controllable</span>
+        <span id="leftTitle">3D Scene <span style="color:var(--muted);font-weight:400">(drag to orbit · scroll to zoom)</span></span>
+        <div class="row" style="gap:6px;">
+          <button class="btn primary" id="btnTopMode" style="padding:3px 9px;font-size:11px;">View: 3D Orbit</button>
+          <span style="font-size:11px"><span style="color:#ef4444">■</span> Obs &nbsp;<span style="color:#22c55e">■</span> Ctrl</span>
+        </div>
       </div>
       <canvas id="cvTop"></canvas>
     </div>
@@ -681,13 +684,156 @@
       0.0,
     ];
   }
-  cvTop.addEventListener("click", e => {
-    const rect = cvTop.getBoundingClientRect();
-    const a = getAgent(selPort.value);
-    if (!a) return;
-    a.port = fromTop(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
-    syncPortUI();
+  // Left pane mode: "3d" (drag to orbit, scroll to zoom) or "top" (click to place port)
+  let topViewMode = "3d";
+  let orbYaw = -0.85, orbPitch = 0.58, orbZoom = 1.0;
+  let orbDrag = false, orbLast = [0, 0];
+
+  const btnTopMode = document.getElementById("btnTopMode");
+  const leftTitle = document.getElementById("leftTitle");
+  btnTopMode.onclick = () => {
+    topViewMode = topViewMode === "3d" ? "top" : "3d";
+    btnTopMode.textContent = topViewMode === "3d" ? "View: 3D Orbit" : "View: Top-Down (Place)";
+    leftTitle.innerHTML = topViewMode === "3d"
+      ? '3D Scene <span style="color:var(--muted);font-weight:400">(drag to orbit · scroll to zoom)</span>'
+      : 'Top-Down Abdominal Map <span style="color:var(--muted);font-weight:400">(click to place selected port)</span>';
+  };
+
+  cvTop.style.touchAction = "none";
+  cvTop.addEventListener("pointerdown", e => {
+    if (topViewMode === "3d") {
+      orbDrag = true; orbLast = [e.clientX, e.clientY];
+      cvTop.setPointerCapture(e.pointerId);
+    } else {
+      const rect = cvTop.getBoundingClientRect();
+      const a = getAgent(selPort.value);
+      if (!a) return;
+      a.port = fromTop(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+      syncPortUI();
+    }
   });
+  cvTop.addEventListener("pointermove", e => {
+    if (!orbDrag || topViewMode !== "3d") return;
+    orbYaw -= (e.clientX - orbLast[0]) * 0.008;
+    orbPitch = clamp(orbPitch + (e.clientY - orbLast[1]) * 0.007, -1.2, 1.35);
+    orbLast = [e.clientX, e.clientY];
+  });
+  cvTop.addEventListener("pointerup", () => { orbDrag = false; });
+  cvTop.addEventListener("pointercancel", () => { orbDrag = false; });
+  cvTop.addEventListener("wheel", e => {
+    if (topViewMode !== "3d") return;
+    e.preventDefault();
+    orbZoom = clamp(orbZoom * (e.deltaY > 0 ? 0.92 : 1.09), 0.55, 2.4);
+  }, { passive: false });
+
+  function draw3DScene() {
+    const { w, h } = fitCanvas(cvTop);
+    ctxTop.clearRect(0, 0, w, h);
+    const ctr = [0.09, -0.04, 0.11];
+    const scale = Math.min(w, h) * 2.55 * orbZoom;
+    const cy = Math.cos(orbYaw), sy = Math.sin(orbYaw);
+    const cp = Math.cos(orbPitch), sp = Math.sin(orbPitch);
+
+    function p3(pt) {
+      const x = pt[0] - ctr[0], y = pt[1] - ctr[1], z = pt[2] - ctr[2];
+      // Rotate about z (yaw)
+      const xr = x * cy - y * sy;
+      const yr = x * sy + y * cy;
+      // Rotate about x (pitch); invert z so +z depth points DOWN in screen
+      const y2 = yr * cp - z * sp;
+      const z2 = yr * sp + z * cp;
+      const dist = 0.72 + y2;
+      if (dist < 0.08) return null;
+      const k = scale / dist * 0.65;
+      return [w / 2 + xr * k, h / 2 + z2 * k, dist];
+    }
+
+    // Translucent abdominal wall grid (z = 0)
+    ctxTop.strokeStyle = "rgba(250,204,21,0.18)"; ctxTop.lineWidth = 1;
+    for (let x = -0.04; x <= 0.241; x += 0.04) {
+      const a = p3([x, -0.16, 0]), b = p3([x, 0.10, 0]);
+      if (a && b) { ctxTop.beginPath(); ctxTop.moveTo(a[0], a[1]); ctxTop.lineTo(b[0], b[1]); ctxTop.stroke(); }
+    }
+    for (let y = -0.16; y <= 0.101; y += 0.04) {
+      const a = p3([-0.04, y, 0]), b = p3([0.24, y, 0]);
+      if (a && b) { ctxTop.beginPath(); ctxTop.moveTo(a[0], a[1]); ctxTop.lineTo(b[0], b[1]); ctxTop.stroke(); }
+    }
+
+    // Observable (red) vs Controllable (green) 3D cloud at z = 0.15 m
+    const cam = getAgent("cam");
+    const camTip = tipOf(cam), camAxis = sphToDir(cam.th, cam.ph);
+    const nonCamPorts = agents.filter(a => a.role !== "camera").map(a => a.port);
+    const cosFov = Math.cos(fovHalf), cosA = Math.cos(alphaMax);
+    for (let ix = 0; ix < 24; ix++) {
+      for (let iy = 0; iy < 20; iy++) {
+        const pt = [XMIN + (ix + 0.5) / 24 * (XMAX - XMIN), YMIN + (iy + 0.5) / 20 * (YMAX - YMIN), 0.15];
+        const dc = sub(pt, camTip); const dn = norm(dc);
+        if (dn > 0.15 || dot(dc, camAxis) / dn < cosFov) continue;
+        let reach = false;
+        for (const op of nonCamPorts) {
+          const dp = sub(pt, op); const r = norm(dp);
+          if (r < reachMax && dp[2] / r > cosA) { reach = true; break; }
+        }
+        const q = p3(pt);
+        if (q) {
+          ctxTop.fillStyle = reach ? "rgba(34,197,94,0.42)" : "rgba(239,68,68,0.34)";
+          ctxTop.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5);
+        }
+      }
+    }
+
+    // Depth-sorted anatomy
+    const items = [];
+    for (const st of SCENE) {
+      if (st.kind === "ellipsoid") {
+        const q = p3(st.a);
+        if (q) items.push({ z: q[2], draw: () => {
+          const rx = Math.max(5, (st.b[0] * scale / q[2]) * 0.6);
+          const ry = Math.max(4, (st.b[2] * scale / q[2]) * 0.7);
+          ctxTop.fillStyle = st.color + "bb";
+          ctxTop.beginPath(); ctxTop.ellipse(q[0], q[1], rx, ry, 0, 0, Math.PI * 2); ctxTop.fill();
+          ctxTop.fillStyle = "#f1f5f9"; ctxTop.font = "10px sans-serif";
+          ctxTop.fillText(st.name, q[0] - 18, q[1] + 3);
+        }});
+      } else {
+        const pa = p3(st.a), pb = p3(st.b);
+        if (pa && pb) items.push({ z: (pa[2] + pb[2]) / 2, draw: () => {
+          const lw = Math.max(4, (st.radius * 2 * scale / ((pa[2] + pb[2]) / 2)) * 0.65);
+          ctxTop.strokeStyle = st.color; ctxTop.lineWidth = lw; ctxTop.lineCap = "round";
+          ctxTop.beginPath(); ctxTop.moveTo(pa[0], pa[1]); ctxTop.lineTo(pb[0], pb[1]); ctxTop.stroke();
+        }});
+      }
+    }
+    items.sort((a, b) => b.z - a.z);
+    for (const it of items) it.draw();
+
+    // Draw trocar ports, external handle overhang, internal shaft, and tip
+    for (const a of agents) {
+      const dir = sphToDir(a.th, a.ph);
+      const handle = sub(a.port, mul(dir, L - a.r));
+      const tip = tipOf(a);
+      const ph = p3(handle), pp = p3(a.port), pt = p3(tip);
+      if (ph && pp) {
+        ctxTop.strokeStyle = a.color + "99"; ctxTop.lineWidth = 3; ctxTop.setLineDash([4, 3]);
+        ctxTop.beginPath(); ctxTop.moveTo(ph[0], ph[1]); ctxTop.lineTo(pp[0], pp[1]); ctxTop.stroke();
+        ctxTop.setLineDash([]);
+      }
+      if (pp && pt) {
+        ctxTop.strokeStyle = a.color; ctxTop.lineWidth = a.role === "camera" ? 3.5 : 3;
+        ctxTop.beginPath(); ctxTop.moveTo(pp[0], pp[1]); ctxTop.lineTo(pt[0], pt[1]); ctxTop.stroke();
+      }
+      if (pp) {
+        ctxTop.fillStyle = "#0f172a"; ctxTop.strokeStyle = a.color; ctxTop.lineWidth = 2.2;
+        ctxTop.beginPath(); ctxTop.arc(pp[0], pp[1], 5.5, 0, Math.PI * 2); ctxTop.fill(); ctxTop.stroke();
+        ctxTop.fillStyle = "#f8fafc"; ctxTop.font = "bold 10px sans-serif";
+        ctxTop.fillText(a.role === "camera" ? "CAM" : a.role === "gripper" ? "GRIP" : a.name.replace("Assisted Robot ", "R"), pp[0] + 7, pp[1] - 5);
+      }
+      if (pt) {
+        ctxTop.fillStyle = a.color;
+        ctxTop.beginPath(); ctxTop.arc(pt[0], pt[1], 4.5, 0, Math.PI * 2); ctxTop.fill();
+      }
+    }
+  }
 
   // Simulation step
   let tSim = 0;
@@ -971,7 +1117,8 @@
     const dt = Math.min(0.04, (now - lastT) / 1000);
     lastT = now;
     step(dt);
-    drawTop();
+    if (topViewMode === "3d") draw3DScene();
+    else drawTop();
     drawCam();
     requestAnimationFrame(loop);
   }
