@@ -583,8 +583,8 @@
     botCounter = 1;
     autoTarget = null;
     agents = [
-      { id: "cam", name: "Camera (CAM)", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, psi: 0, color: "#f97316", barrier: "#ef4444", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.11, 0.48, -0.65], cpu: false },
-      { id: "grip", name: "Gripper 1 (Cyan)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, psi: 0, color: "#06b6d4", barrier: "#22d3ee", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.16, 0.50, -2.4], cpu: false },
+      { id: "cam", name: "Camera (CAM)", role: "camera", port: [0.0, 0.0, 0.0], r: 0.095, th: 0.34, ph: -0.62, psi: 0, color: "#f97316", barrier: "#ef4444", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.095, 0.34, -0.62], cpu: false },
+      { id: "grip", name: "Gripper 1 (Cyan)", role: "gripper", port: [0.15, -0.02, 0.0], r: 0.065, th: 0.60, ph: -2.85, psi: 0, color: "#06b6d4", barrier: "#22d3ee", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.065, 0.60, -2.85], cpu: false },
     ];
     syncPortUI();
     syncGripperSliders();
@@ -782,7 +782,14 @@
     autoTarget = null;
     const zFloorMax = (Z_FLOOR - a.port[2]) / Math.max(Math.cos(a.th), 0.1);
     const maxR = Math.min(reachMax, zFloorMax);
-    const targetR = clamp(0.03 + frac * (maxR - 0.03), 0.03, maxR);
+    let targetR = clamp(0.03 + frac * (maxR - 0.03), 0.03, maxR);
+    // One-way safety ladder: pulling back (targetR < a.r) is ALWAYS allowed; pushing forward respects Safety mode!
+    if (govMode !== "none" && targetR > a.r) {
+      const dir = sphToDir(a.th, a.ph);
+      const curTip = tipOf(a);
+      const vSafe = applyGovernor(curTip, mul(dir, targetR - a.r), govMode, a);
+      targetR = a.r + Math.max(0, dot(vSafe, dir));
+    }
     wheelTargetR = targetR;
     a.vr = 0; // cancel residual axial momentum so wheel never bounces
     if (a.qRef) a.qRef[0] = targetR;
@@ -834,12 +841,16 @@
     e.target.textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
     document.getElementById("btnJaws").textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
   };
-  document.getElementById("gp-btn-mode").onclick = e => {
+  function toggleSafetyMode() {
     govMode = govMode === "none" ? "directional" : "none";
     document.getElementById("selGov").value = govMode;
-    e.target.textContent = govMode === "none" ? "Safety: OFF" : "Safety: ON";
-    e.target.classList.toggle("primary", govMode !== "none");
-  };
+    const btn = document.getElementById("gp-btn-mode");
+    btn.textContent = govMode === "none" ? "Safety: OFF" : "Safety: ON";
+    btn.classList.toggle("primary", govMode !== "none");
+  }
+  const gpModeBtn = document.getElementById("gp-btn-mode");
+  gpModeBtn.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); toggleSafetyMode(); });
+  gpModeBtn.onclick = e => e.preventDefault();
   document.getElementById("gp-btn-pid").onclick = () => {
     const a = getPilot();
     if (!a) return;
