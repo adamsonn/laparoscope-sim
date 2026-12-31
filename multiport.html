@@ -192,10 +192,11 @@
       <button class="btn" id="btnClearMap" style="display:none;">Clear Map</button>
       <select id="selGame" style="width:auto;padding:5px 8px;font-size:12px;">
         <option value="off" selected>Skill Game: OFF</option>
-        <option value="circle">Trace: Circle</option>
-        <option value="fig8">Trace: Figure-8</option>
-        <option value="line">Trace: Line</option>
+        <option value="circle">Trace: Circle (3D)</option>
+        <option value="fig8">Trace: Figure-8 (3D)</option>
+        <option value="line">Trace: Line (3D)</option>
       </select>
+      <button class="btn" id="btnResetScore" style="display:none;padding:5px 9px;font-size:12px;">Reset Score</button>
       <button class="btn green" id="btnAddBot">+ Add Gripper 2 (max 3)</button>
       <button class="btn" id="btnReset">Reset Scene</button>
     </div>
@@ -454,8 +455,38 @@
   let lidarPts = []; // {p:[x,y,z], n:[nx,ny,nz], spec:0..1, color}
   const LIDAR_MAX = 420;
   let gameMode = "off", gameT = 0, gameErrSum = 0, gameErrCnt = 0;
+  let gameFrame = null; // { center, uAxis, vAxis, port, radius } — plane ⊥ arm shaft!
+
+  function buildGameFrame() {
+    const a = getPilot() || getAgent("grip");
+    const normal = sphToDir(a.th, a.ph); // along shaft -> plane is strictly perpendicular!
+    const center = add(a.port, mul(normal, a.r));
+    let uAxis = cross(normal, [0, 0, 1]);
+    if (norm(uAxis) < 1e-4) uAxis = [1, 0, 0];
+    uAxis = normalize(uAxis);
+    const vAxis = normalize(cross(normal, uAxis));
+    gameFrame = { center, uAxis, vAxis, port: [...a.port], radius: 0.025 };
+  }
+  function gamePoint3D(u) {
+    if (!gameFrame) return CBD_MID;
+    const { center, uAxis, vAxis, radius } = gameFrame;
+    let dx = 0, dy = 0;
+    if (gameMode === "circle") { dx = radius * Math.cos(u); dy = radius * Math.sin(u); }
+    else if (gameMode === "fig8") { dx = radius * Math.sin(u); dy = radius * 0.55 * Math.sin(2 * u); }
+    else { dx = radius * Math.sin(u); dy = 0; }
+    return add(center, add(mul(uAxis, dx), mul(vAxis, dy)));
+  }
+  function resetGameScore() { gameT = 0; gameErrSum = 0; gameErrCnt = 0; }
+
   document.getElementById("selGame").onchange = e => {
-    gameMode = e.target.value; gameT = 0; gameErrSum = 0; gameErrCnt = 0;
+    gameMode = e.target.value;
+    resetGameScore();
+    document.getElementById("btnResetScore").style.display = gameMode !== "off" ? "" : "none";
+    if (gameMode !== "off") buildGameFrame(); else gameFrame = null;
+  };
+  document.getElementById("btnResetScore").onclick = () => {
+    resetGameScore();
+    if (gameMode !== "off") buildGameFrame();
   };
   // Box-Muller Gaussian white noise generator
   function randn() {
@@ -1275,6 +1306,34 @@
       }
     }
 
+    // Live 3D Skill Tracing Target (plane ⊥ controlled arm shaft + subtle cone lines from port)
+    if (gameMode !== "off" && gameFrame) {
+      const pp = p3(gameFrame.port);
+      ctxTop.save();
+      ctxTop.strokeStyle = "rgba(250,204,21,0.55)"; ctxTop.lineWidth = 2; ctxTop.setLineDash([4, 4]);
+      ctxTop.beginPath();
+      for (let k = 0; k <= 48; k++) {
+        const q = p3(gamePoint3D((k / 48) * Math.PI * 2));
+        if (!q) continue;
+        if (k === 0) ctxTop.moveTo(q[0], q[1]); else ctxTop.lineTo(q[0], q[1]);
+      }
+      ctxTop.stroke(); ctxTop.setLineDash([]);
+      // Cone rays from port to target points (shows cone of valid motions!)
+      if (pp) {
+        ctxTop.strokeStyle = "rgba(250,204,21,0.18)"; ctxTop.lineWidth = 1;
+        for (let k = 0; k < 8; k++) {
+          const q = p3(gamePoint3D((k / 8) * Math.PI * 2));
+          if (q) { ctxTop.beginPath(); ctxTop.moveTo(pp[0], pp[1]); ctxTop.lineTo(q[0], q[1]); ctxTop.stroke(); }
+        }
+      }
+      const tp = p3(gamePoint3D(gameT * 0.85));
+      if (tp) {
+        ctxTop.fillStyle = "#facc15"; ctxTop.strokeStyle = "#0f172a"; ctxTop.lineWidth = 1.5;
+        ctxTop.beginPath(); ctxTop.arc(tp[0], tp[1], 6, 0, Math.PI * 2); ctxTop.fill(); ctxTop.stroke();
+      }
+      ctxTop.restore();
+    }
+
     // Live simulated LiDAR point cloud + specular glint normals
     if (lidarOn && lidarPts.length) {
       for (const lp of lidarPts) {
@@ -1609,42 +1668,40 @@
       ctxCam.beginPath(); ctxCam.arc(p2[0], p2[1], 2.5, 0, Math.PI * 2); ctxCam.fill();
     }
 
-    // Optional Skill Tracing Game overlay (Circle / Figure-8 / Line) in camera view
-    if (gameMode !== "off") {
+    // True 3D Skill Tracing Game overlay (projected into Endoscope Camera View + 3D mm score!)
+    if (gameMode !== "off" && gameFrame) {
       gameT += 0.016;
-      const R = rView * 0.42;
-      const pathPt = u => {
-        if (gameMode === "circle") return [cx + R * Math.cos(u), cy + R * Math.sin(u)];
-        if (gameMode === "fig8") return [cx + R * Math.sin(u), cy + R * 0.55 * Math.sin(2 * u)];
-        return [cx + R * Math.sin(u), cy];
-      };
       ctxCam.save();
-      ctxCam.strokeStyle = "rgba(250,204,21,0.55)"; ctxCam.lineWidth = 2; ctxCam.setLineDash([5, 5]);
+      ctxCam.strokeStyle = "rgba(250,204,21,0.65)"; ctxCam.lineWidth = 2; ctxCam.setLineDash([5, 5]);
       ctxCam.beginPath();
+      let started = false;
       for (let k = 0; k <= 64; k++) {
-        const [px, py] = pathPt((k / 64) * Math.PI * 2);
-        if (k === 0) ctxCam.moveTo(px, py); else ctxCam.lineTo(px, py);
+        const qp = proj(gamePoint3D((k / 64) * Math.PI * 2));
+        if (!qp) continue;
+        if (!started) { ctxCam.moveTo(qp[0], qp[1]); started = true; } else ctxCam.lineTo(qp[0], qp[1]);
       }
       ctxCam.stroke(); ctxCam.setLineDash([]);
-      // Moving target ring
-      const [tx, ty] = pathPt(gameT * 0.85);
-      ctxCam.strokeStyle = "#facc15"; ctxCam.lineWidth = 2.5;
-      ctxCam.beginPath(); ctxCam.arc(tx, ty, 12, 0, Math.PI * 2); ctxCam.stroke();
-      // Live error from Gripper 1 tip to target ring
-      const gProj = proj(tipOf(getAgent("grip")));
-      if (gProj) {
-        const errPx = Math.hypot(gProj[0] - tx, gProj[1] - ty);
-        gameErrSum += errPx; gameErrCnt++;
-        const avgPx = gameErrSum / Math.max(1, gameErrCnt);
-        const pct = Math.max(0, Math.min(100, Math.round(100 - avgPx * 0.8)));
-        ctxCam.fillStyle = "rgba(15,23,42,0.75)";
-        ctxCam.fillRect(cx - 88, cy - rView + 14, 176, 22);
-        ctxCam.fillStyle = pct > 70 ? "#4ade80" : pct > 40 ? "#facc15" : "#f87171";
-        ctxCam.font = "bold 11px sans-serif";
-        ctxCam.textAlign = "center";
-        ctxCam.fillText(`Trace Score: ${pct}% · ${gameT.toFixed(1)}s`, cx, cy - rView + 29);
-        ctxCam.textAlign = "left";
+      const target3D = gamePoint3D(gameT * 0.85);
+      const tProj = proj(target3D);
+      if (tProj) {
+        ctxCam.strokeStyle = "#facc15"; ctxCam.lineWidth = 2.6;
+        ctxCam.beginPath(); ctxCam.arc(tProj[0], tProj[1], 12, 0, Math.PI * 2); ctxCam.stroke();
+        ctxCam.fillStyle = "rgba(250,204,21,0.22)";
+        ctxCam.beginPath(); ctxCam.arc(tProj[0], tProj[1], 12, 0, Math.PI * 2); ctxCam.fill();
       }
+      // True 3D Euclidean error (mm) between controlled arm tip and 3D target point
+      const pArm = getPilot() || getAgent("grip");
+      const errMm = norm(sub(tipOf(pArm), target3D)) * 1000;
+      gameErrSum += errMm; gameErrCnt++;
+      const avgMm = gameErrSum / Math.max(1, gameErrCnt);
+      const pct = Math.max(0, Math.min(100, Math.round(100 - avgMm * 2.5)));
+      ctxCam.fillStyle = "rgba(15,23,42,0.78)";
+      ctxCam.fillRect(cx - 115, cy - rView + 14, 230, 22);
+      ctxCam.fillStyle = pct > 70 ? "#4ade80" : pct > 40 ? "#facc15" : "#f87171";
+      ctxCam.font = "bold 11px sans-serif";
+      ctxCam.textAlign = "center";
+      ctxCam.fillText(`3D Score: ${pct}% · ${avgMm.toFixed(1)}mm · ${gameT.toFixed(1)}s`, cx, cy - rView + 29);
+      ctxCam.textAlign = "left";
       ctxCam.restore();
     }
 
