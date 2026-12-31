@@ -68,6 +68,76 @@
     .robot-list { display: flex; flex-direction: column; gap: 5px; max-height: 115px; overflow-y: auto; }
     .robot-item { display: flex; justify-content: space-between; align-items: center; background: var(--sec); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 11.5px; }
     a { color: #60a5fa; text-decoration: none; }
+
+    /* Dual-thumb interactive gamepad (matches index.html) */
+    .gamepad-card {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr 1fr;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .gp-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .gp-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .wheel-track {
+      position: relative; width: 64px; height: 146px; border-radius: 16px;
+      background: linear-gradient(180deg, #0b1220, #1e293b 50%, #0b1220);
+      border: 1px solid var(--border); cursor: ns-resize; overflow: hidden;
+    }
+    .wheel-crit { position: absolute; left: 0; right: 0; height: 2px; background: #f97316; opacity: 0.85; pointer-events: none; }
+    .wheel-thumb {
+      position: absolute; left: 6px; right: 6px; height: 28px; border-radius: 10px;
+      background: linear-gradient(180deg, #3b82f6, #1d4ed8); border: 1px solid #93c5fd;
+      color: #fff; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      transform: translateY(-50%); pointer-events: none;
+    }
+    .roll-dial {
+      position: relative; width: 112px; height: 112px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #334155, #0f172a);
+      border: 2px solid var(--border); cursor: grab;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .roll-dial:active { cursor: grabbing; }
+    .roll-ticks { position: absolute; inset: 5px; border-radius: 50%; border: 2px dashed rgba(148,163,184,0.35); pointer-events: none; }
+    .roll-rotor { position: absolute; inset: 0; pointer-events: none; }
+    .roll-notch {
+      position: absolute; top: 7px; left: 50%; width: 10px; height: 18px; border-radius: 5px;
+      background: #38bdf8; border: 1.5px solid #fff; transform: translateX(-50%);
+      box-shadow: 0 0 8px rgba(56,189,248,0.65);
+    }
+    .roll-hub {
+      width: 48px; height: 48px; border-radius: 50%;
+      background: var(--card); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; color: var(--fg); pointer-events: none;
+    }
+    .joy-base {
+      position: relative; width: 136px; height: 136px; border-radius: 50%;
+      background: radial-gradient(circle at 50% 45%, #1e293b, #0b1016);
+      border: 2px solid var(--border); cursor: grab;
+    }
+    .joy-cross-h { position: absolute; left: 10px; right: 10px; top: 50%; height: 1px; background: rgba(148,163,184,0.22); pointer-events: none; }
+    .joy-cross-v { position: absolute; top: 10px; bottom: 10px; left: 50%; width: 1px; background: rgba(148,163,184,0.22); pointer-events: none; }
+    .joy-puck {
+      position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #22c55e, #15803d); border: 2px solid #86efac;
+      color: #fff; font-size: 10px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      transform: translate(-50%, -50%); pointer-events: none;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    }
+    .gp-readout { font-size: 11px; color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 600; }
+    @media (max-width: 640px) {
+      .gamepad-card { gap: 6px; padding: 10px 8px; }
+      .wheel-track { width: 54px; height: 128px; }
+      .roll-dial { width: 96px; height: 96px; }
+      .joy-base { width: 116px; height: 116px; }
+      .joy-puck { width: 38px; height: 38px; font-size: 9px; }
+    }
   </style>
 </head>
 <body>
@@ -108,6 +178,50 @@
         <span id="camBadge" class="badge green">PID AUTO-TRACK</span>
       </div>
       <canvas id="cvCam"></canvas>
+    </div>
+  </div>
+
+  <!-- Dual-Thumb Interactive Gamepad (controls whichever arm you select!) -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+      <div class="row">
+        <span style="font-size:12px;font-weight:700;color:#e2e8f0;">Dials Controlling:</span>
+        <select id="selPilot" style="width:auto;min-width:190px;"></select>
+      </div>
+      <span style="font-size:11px;color:var(--muted);">Switch between <strong>Gripper</strong>, <strong>Camera</strong>, or any <strong>Assisted Robot</strong></span>
+    </div>
+    <div class="gamepad-card">
+      <div class="gp-col">
+        <div class="gp-title">Depth Scroll (r)</div>
+        <div id="gp-wheel" class="wheel-track" aria-label="Depth scroll wheel">
+          <div id="gp-crit" class="wheel-crit" title="12.6 cm r-locked stability threshold"></div>
+          <div id="gp-thumb" class="wheel-thumb">16.0</div>
+        </div>
+        <div class="gp-readout" id="gp-wheel-out">16.0 cm</div>
+      </div>
+
+      <div class="gp-col">
+        <div class="gp-title">Roll Dial (ψ)</div>
+        <div id="gp-dial" class="roll-dial" aria-label="Roll dial">
+          <div class="roll-ticks"></div>
+          <div id="gp-rotor" class="roll-rotor"><div class="roll-notch"></div></div>
+          <div id="gp-hub" class="roll-hub">0°</div>
+        </div>
+        <div class="row" style="justify-content:center;">
+          <button class="btn primary" id="gp-btn-jaws" style="padding:5px 10px;font-size:11px;">Jaws: Open</button>
+          <button class="btn" id="gp-btn-mode" style="padding:5px 10px;font-size:11px;">Safety: ON</button>
+        </div>
+      </div>
+
+      <div class="gp-col">
+        <div class="gp-title">Steer Joystick (θ, φ)</div>
+        <div id="gp-joy" class="joy-base" aria-label="2D steering joystick">
+          <div class="joy-cross-h"></div>
+          <div class="joy-cross-v"></div>
+          <div id="gp-puck" class="joy-puck">MOVE</div>
+        </div>
+        <div class="gp-readout" id="gp-joy-out">θ 29° · φ -138°</div>
+      </div>
     </div>
   </div>
 
@@ -310,35 +424,147 @@
 
   // UI Sync
   const selPort = document.getElementById("selPort");
+  const selPilot = document.getElementById("selPilot");
   const robotList = document.getElementById("robotList");
   const slR = document.getElementById("slR"), slTh = document.getElementById("slTh"), slPh = document.getElementById("slPh");
+  let pilotId = "grip";
+  let joyVec = [0, 0];
+
+  function getPilot() { return getAgent(pilotId) || getAgent("grip"); }
 
   function syncPortUI() {
     const prev = selPort.value;
+    const prevPilot = pilotId;
     selPort.innerHTML = "";
+    selPilot.innerHTML = "";
     robotList.innerHTML = "";
     for (const a of agents) {
+      if (a.psi === undefined) a.psi = 0;
       const opt = document.createElement("option");
       opt.value = a.id; opt.textContent = `${a.name} (${(a.port[0]*100).toFixed(0)}, ${(a.port[1]*100).toFixed(0)} cm)`;
       selPort.appendChild(opt);
+      const popt = document.createElement("option");
+      popt.value = a.id; popt.textContent = a.name;
+      selPilot.appendChild(popt);
       const div = document.createElement("div");
       div.className = "robot-item";
       div.innerHTML = `<span><span style="color:${a.color}">●</span> <strong>${a.name}</strong></span>`;
       if (a.role === "assist") {
         const rm = document.createElement("button");
         rm.className = "btn danger"; rm.style.padding = "2px 7px"; rm.style.fontSize = "10px"; rm.textContent = "Remove";
-        rm.onclick = () => { agents = agents.filter(x => x.id !== a.id); syncPortUI(); };
+        rm.onclick = () => { agents = agents.filter(x => x.id !== a.id); if (pilotId === a.id) pilotId = "grip"; syncPortUI(); };
         div.appendChild(rm);
       } else {
         const tag = document.createElement("span");
-        tag.style.color = "var(--muted)"; tag.textContent = a.role === "camera" ? "PID" : "Human";
+        tag.style.color = "var(--muted)"; tag.textContent = a.role === "camera" ? "Camera" : "Gripper";
         div.appendChild(tag);
       }
       robotList.appendChild(div);
     }
     selPort.value = agents.some(a => a.id === prev) ? prev : "grip";
+    pilotId = agents.some(a => a.id === prevPilot) ? prevPilot : "grip";
+    selPilot.value = pilotId;
     document.getElementById("stBots").textContent = String(agents.length);
   }
+
+  selPilot.onchange = e => {
+    pilotId = e.target.value;
+    autoTarget = null;
+    if (pilotId === "cam" && camMode !== "manual") {
+      camMode = "manual";
+      document.getElementById("selCam").value = "manual";
+      document.getElementById("camBadge").textContent = "HUMAN CONTROL";
+    }
+    syncGamepadUI();
+  };
+
+  function syncGamepadUI() {
+    const a = getPilot();
+    if (!a) return;
+    const pct = clamp((a.r - 0.03) / (reachMax - 0.03), 0, 1);
+    const thumb = document.getElementById("gp-thumb");
+    thumb.style.top = `${(1 - pct) * 84 + 8}%`;
+    thumb.textContent = (a.r * 100).toFixed(1);
+    document.getElementById("gp-wheel-out").textContent = `${(a.r * 100).toFixed(1)} cm`;
+    const critPct = clamp((0.126 - 0.03) / (reachMax - 0.03), 0, 1);
+    document.getElementById("gp-crit").style.top = `${(1 - critPct) * 84 + 8}%`;
+    const psiDeg = Math.round(((a.psi || 0) * 180) / Math.PI);
+    document.getElementById("gp-rotor").style.transform = `rotate(${psiDeg}deg)`;
+    document.getElementById("gp-hub").textContent = `${psiDeg}°`;
+    document.getElementById("gp-joy-out").textContent = `θ ${(a.th * 180 / Math.PI).toFixed(0)}° · φ ${(a.ph * 180 / Math.PI).toFixed(0)}°`;
+    const puck = document.getElementById("gp-puck");
+    puck.style.background = a.role === "camera"
+      ? "radial-gradient(circle at 35% 30%, #f97316, #c2410c)"
+      : a.role === "assist"
+      ? "radial-gradient(circle at 35% 30%, #a855f7, #7e22ce)"
+      : "radial-gradient(circle at 35% 30%, #22c55e, #15803d)";
+    puck.textContent = a.role === "camera" ? "CAM" : a.role === "assist" ? "BOT" : "GRIP";
+  }
+
+  // Tactile Depth Scroll Wheel (mouse + touch)
+  const gpWheel = document.getElementById("gp-wheel");
+  let wheelDrag = false;
+  function setWheelFromY(clientY) {
+    const rect = gpWheel.getBoundingClientRect();
+    const frac = clamp(1 - (clientY - rect.top) / rect.height, 0, 1);
+    const a = getPilot();
+    if (!a) return;
+    autoTarget = null;
+    const targetR = 0.03 + frac * (reachMax - 0.03);
+    if (a.id === "grip") moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35);
+    else { a.r = clamp(targetR, 0.03, reachMax); }
+    syncGamepadUI();
+  }
+  gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
+  gpWheel.addEventListener("pointermove", e => { if (wheelDrag) setWheelFromY(e.clientY); });
+  gpWheel.addEventListener("pointerup", () => { wheelDrag = false; });
+
+  // Tactile Roll Dial (mouse + touch)
+  const gpDial = document.getElementById("gp-dial");
+  let dialDrag = false;
+  function setDialFromPtr(clientX, clientY) {
+    const rect = gpDial.getBoundingClientRect();
+    const ang = Math.atan2(clientX - (rect.left + rect.width / 2), -(clientY - (rect.top + rect.height / 2)));
+    const a = getPilot();
+    if (!a) return;
+    a.psi = ang;
+    syncGamepadUI();
+  }
+  gpDial.addEventListener("pointerdown", e => { dialDrag = true; gpDial.setPointerCapture(e.pointerId); setDialFromPtr(e.clientX, e.clientY); });
+  gpDial.addEventListener("pointermove", e => { if (dialDrag) setDialFromPtr(e.clientX, e.clientY); });
+  gpDial.addEventListener("pointerup", () => { dialDrag = false; });
+
+  // Tactile 2D Steering Joystick (mouse + touch, springs to center)
+  const gpJoy = document.getElementById("gp-joy");
+  const gpPuck = document.getElementById("gp-puck");
+  let joyDrag = false;
+  function setJoyFromPtr(clientX, clientY) {
+    const rect = gpJoy.getBoundingClientRect();
+    const maxR = rect.width * 0.36;
+    let dx = clientX - (rect.left + rect.width / 2);
+    let dy = clientY - (rect.top + rect.height / 2);
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+    joyVec = [dx / maxR, dy / maxR];
+    gpPuck.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+  gpJoy.addEventListener("pointerdown", e => { joyDrag = true; gpJoy.setPointerCapture(e.pointerId); autoTarget = null; setJoyFromPtr(e.clientX, e.clientY); });
+  gpJoy.addEventListener("pointermove", e => { if (joyDrag) setJoyFromPtr(e.clientX, e.clientY); });
+  function resetJoy() { joyDrag = false; joyVec = [0, 0]; gpPuck.style.transform = "translate(-50%, -50%)"; }
+  gpJoy.addEventListener("pointerup", resetJoy);
+  gpJoy.addEventListener("pointercancel", resetJoy);
+
+  document.getElementById("gp-btn-jaws").onclick = e => {
+    jawsOpen = !jawsOpen;
+    e.target.textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
+    document.getElementById("btnJaws").textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
+  };
+  document.getElementById("gp-btn-mode").onclick = e => {
+    govMode = govMode === "none" ? "directional" : "none";
+    document.getElementById("selGov").value = govMode;
+    e.target.textContent = govMode === "none" ? "Safety: OFF" : "Safety: ON";
+    e.target.classList.toggle("primary", govMode !== "none");
+  };
 
   function syncGripperSliders() {
     const g = getAgent("grip");
@@ -508,9 +734,30 @@
       cam.ph += cam.vph * dt;
     }
 
+    // Gamepad joystick steering of the selected pilot arm (Camera, Gripper, or Assisted Robot)
+    if (Math.hypot(joyVec[0], joyVec[1]) > 0.05) {
+      const pArm = getPilot();
+      if (pArm) {
+        autoTarget = null;
+        const nTh = clamp(pArm.th + joyVec[1] * 0.85 * dt, 0.04, alphaMax);
+        const nPh = pArm.ph - joyVec[0] * 1.15 * dt;
+        if (pArm.id === "grip") {
+          moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
+        } else {
+          pArm.th = nTh; pArm.ph = nPh;
+          if (pArm.id === "cam" && camMode !== "manual") {
+            camMode = "manual";
+            document.getElementById("selCam").value = "manual";
+            document.getElementById("camBadge").textContent = "HUMAN CONTROL";
+          }
+        }
+        syncGamepadUI();
+      }
+    }
+
     // Assisted robots gently hold safe retraction pose near gallbladder while avoiding CBD
     for (const a of agents) {
-      if (a.role !== "assist") continue;
+      if (a.role !== "assist" || a.id === pilotId) continue;
       const orbit = [
         GB_CENTER[0] + 0.025 * Math.cos(tSim * 0.4 + a.phase),
         GB_CENTER[1] + 0.025 * Math.sin(tSim * 0.4 + a.phase),
@@ -542,6 +789,7 @@
     fEl.textContent = `${force.toFixed(2)} N`;
     fEl.style.color = force > 1.0 ? "#f87171" : force > 0 ? "#facc15" : "#4ade80";
     document.getElementById("stSig").textContent = lastSig.toFixed(2);
+    syncGamepadUI();
   }
 
   // Draw top-down map
@@ -650,7 +898,12 @@
     let right = cross(f, [0, 0, 1]);
     if (norm(right) < 1e-4) right = [1, 0, 0];
     right = normalize(right);
-    const up = normalize(cross(right, f));
+    let up = normalize(cross(right, f));
+    // Apply camera roll dial (psi)
+    const cp = Math.cos(cam.psi || 0), sp = Math.sin(cam.psi || 0);
+    const rRot = add(mul(right, cp), mul(up, sp));
+    const uRot = add(mul(right, -sp), mul(up, cp));
+    right = rRot; up = uRot;
     const focal = rView / Math.tan(fovHalf);
 
     function proj(p) {
