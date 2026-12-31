@@ -685,8 +685,8 @@
     if (!a) return;
     autoTarget = null;
     const targetR = 0.03 + frac * (reachMax - 0.03);
-    if (a.id === "grip") { a.pidOn = true; moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
-    else { a.pidOn = true; a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
+    if (a.id === "grip") { moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
+    else { a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
     syncGamepadUI();
   }
   gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
@@ -1279,11 +1279,9 @@
         const nTh = clamp(pArm.th + ry * 0.85 * dt, 0.04, alphaMax);
         const nPh = pArm.ph - rx * 1.15 * dt;
         if (pArm.id === "grip") {
-          pArm.pidOn = true;
           moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
           pArm.qRef = [pArm.r, pArm.th, pArm.ph];
         } else {
-          pArm.pidOn = true;
           pArm.th = nTh; pArm.ph = nPh;
           pArm.qRef = [pArm.r, pArm.th, pArm.ph];
           if (pArm.id === "cam" && camMode !== "manual") {
