@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Port Laparoscopic Gripper &amp; Assisted-Robot Simulator</title>
+  <style>
+    :root {
+      --bg: #0f141b;
+      --card: #161d27;
+      --sec: #1f2937;
+      --border: #2a3647;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    .sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--sec); color: var(--fg);
+      border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { filter: brightness(1.15); }
+    .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .btn.green { background: #15803d; border-color: #16a34a; color: #fff; }
+    .btn.danger { background: #991b1b; border-color: #dc2626; color: #fff; }
+    .grid-views { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+    .grid-ctrl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    @media (max-width: 900px) { .grid-views { grid-template-columns: 1fr; } }
+    canvas { width: 100%; height: 390px; display: block; border-radius: 8px; background: #0b1016; border: 1px solid var(--border); }
+    .view-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge.green { background: rgba(34,197,94,.2); color: #4ade80; border: 1px solid #22c55e; }
+    .badge.yellow { background: rgba(234,179,8,.2); color: #facc15; border: 1px solid #eab308; }
+    .badge.red { background: rgba(239,68,68,.2); color: #f87171; border: 1px solid #ef4444; }
+    .ctrl-grp { display: flex; flex-direction: column; gap: 7px; }
+    .ctrl-grp h3 { margin: 0 0 2px; font-size: 13px; color: #e2e8f0; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 8px; }
+    label span.val { color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--blue); }
+    select {
+      background: var(--sec); color: var(--fg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 6px 8px; font-size: 12px; width: 100%;
+    }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+    .stat { background: var(--sec); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .stat .k { font-size: 11px; color: var(--muted); }
+    .stat .v { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kbd { font-family: Consolas, monospace; background: #0f172a; border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+    .robot-list { display: flex; flex-direction: column; gap: 5px; max-height: 115px; overflow-y: auto; }
+    .robot-item { display: flex; justify-content: space-between; align-items: center; background: var(--sec); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 11.5px; }
+    a { color: #60a5fa; text-decoration: none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card header">
+    <div>
+      <h1>Multi-Port Laparoscopic Gripper &amp; Assisted-Robot Simulator</h1>
+      <p class="sub">Place trocar ports anywhere, deploy a PID camera robot, stack assisted robots, and pilot the <strong>gripper</strong> toward the CBD under the Eq. (12) safety governor. · <a href="index.html">← Single-Scope Dynamics Sim</a></p>
+    </div>
+    <div class="row">
+      <button class="btn green" id="btnAddBot">+ Add Assisted Robot</button>
+      <button class="btn" id="btnReset">Reset Scene</button>
+    </div>
+  </div>
+
+  <!-- Live Telemetry -->
+  <div class="stats">
+    <div class="stat"><div class="k">Gripper → CBD Clearance</div><div class="v" id="stClear">-- mm</div></div>
+    <div class="stat"><div class="k">Safety Zone Status</div><div class="v" id="stZone"><span class="badge green">GREEN</span></div></div>
+    <div class="stat"><div class="k">Contact Force (limit 1.0 N)</div><div class="v" id="stForce">0.00 N</div></div>
+    <div class="stat"><div class="k">Governor Scale σ</div><div class="v" id="stSig">1.00</div></div>
+    <div class="stat"><div class="k">Trocar Friction Dead Band</div><div class="v" style="color:#facc15">1.50 N</div></div>
+    <div class="stat"><div class="k">Active Robots / Ports</div><div class="v" id="stBots">2</div></div>
+  </div>
+
+  <!-- Dual Views -->
+  <div class="grid-views">
+    <div class="card">
+      <div class="view-hdr">
+        <span>Top-Down Abdominal Map <span style="color:var(--muted);font-weight:400">(click to place selected port)</span></span>
+        <span style="font-size:11px"><span style="color:#ef4444">■</span> Observable only &nbsp;<span style="color:#22c55e">■</span> Controllable</span>
+      </div>
+      <canvas id="cvTop"></canvas>
+    </div>
+    <div class="card">
+      <div class="view-hdr">
+        <span>Live Endoscope View (PID Camera Feed)</span>
+        <span id="camBadge" class="badge green">PID AUTO-TRACK</span>
+      </div>
+      <canvas id="cvCam"></canvas>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="grid-ctrl">
+    <!-- Gripper Controls -->
+    <div class="card ctrl-grp">
+      <h3>Gripper Control (User-Operated)</h3>
+      <label>Depth r <span class="val" id="valR">11.0 cm</span></label>
+      <input type="range" id="slR" min="3" max="26" step="0.1" value="11.0" />
+      <label>Tilt θ (polar) <span class="val" id="valTh">26°</span></label>
+      <input type="range" id="slTh" min="2" max="50" step="0.5" value="26" />
+      <label>Azimuth φ <span class="val" id="valPh">-35°</span></label>
+      <input type="range" id="slPh" min="-180" max="180" step="1" value="-35" />
+      <div class="row">
+        <button class="btn primary" id="btnApproach">Approach CBD</button>
+        <button class="btn" id="btnRetreat">Retreat</button>
+        <button class="btn" id="btnJaws">Jaws: Open</button>
+      </div>
+      <div style="font-size:11px;color:var(--muted)">Keys: <span class="kbd">W/S</span> depth · <span class="kbd">Q/E</span> tilt · <span class="kbd">A/D</span> azimuth · <span class="kbd">Space</span> jaws</div>
+    </div>
+
+    <!-- Safety Governor & PID Camera -->
+    <div class="card ctrl-grp">
+      <h3>Safety Governor &amp; PID Camera Robot</h3>
+      <label>Safety Governor Mode</label>
+      <select id="selGov">
+        <option value="directional" selected>Eq. (12) Directional (allows free retreat)</option>
+        <option value="vfi">VFI Normal-Projection (glides parallel)</option>
+        <option value="isotropic">Isotropic Fixture (deadlocks in red!)</option>
+        <option value="none">Off (unrestricted — penetrates CBD)</option>
+      </select>
+      <label>PID Camera Robot Mode</label>
+      <select id="selCam">
+        <option value="track" selected>Auto-Track Gripper Tip (PID)</option>
+        <option value="cbd">Lock on CBD / Infundibulum (PID)</option>
+        <option value="manual">Hold Current Pose</option>
+      </select>
+      <label>Zone Scale <span class="val" id="valZs">1.0×</span></label>
+      <input type="range" id="slZs" min="0.5" max="2.0" step="0.1" value="1.0" />
+      <div style="font-size:11px;color:var(--muted)">Try <strong>Approach CBD</strong> with <em>Off</em> vs. <em>Eq. (12)</em> vs. <em>VFI</em>, then press <strong>Retreat</strong> with <em>Isotropic</em> to see red-zone deadlock!</div>
+    </div>
+
+    <!-- Port Placement & Assisted Robots -->
+    <div class="card ctrl-grp">
+      <h3>Trocar Port Placement &amp; Assisted Robots</h3>
+      <label>Port to Move (or click top-down map)</label>
+      <select id="selPort"></select>
+      <div class="row">
+        <button class="btn" data-preset="umbilical">Umbilical</button>
+        <button class="btn" data-preset="epigastric">Epigastric</button>
+        <button class="btn" data-preset="subcostal">R. Subcostal</button>
+        <button class="btn" data-preset="luq">LUQ</button>
+      </div>
+      <div class="robot-list" id="robotList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const L = 0.31, wallThick = 0.03, reachMax = L - wallThick;
+  const alphaMax = 50 * Math.PI / 180;
+  const fovHalf = 35 * Math.PI / 180;
+
+  // Schematic cholecystectomy anatomy (world frame, meters; origin at umbilical port)
+  const SCENE = [
+    { name: "liver", kind: "ellipsoid", a: [0.15, -0.05, 0.10], b: [0.08, 0.10, 0.04], k: 200, Fsafe: 3.0, red: 0.005, yellow: 0.015, color: "#9a3412" },
+    { name: "gallbladder", kind: "ellipsoid", a: [0.10, -0.07, 0.145], b: [0.04, 0.015, 0.015], k: 150, Fsafe: 2.0, red: 0.003, yellow: 0.010, color: "#16a34a" },
+    { name: "cystic duct", kind: "capsule", a: [0.062, -0.065, 0.15], b: [0.05, -0.04, 0.155], radius: 0.003, k: 150, Fsafe: 1.0, red: 0.005, yellow: 0.015, color: "#ca8a04" },
+    { name: "CBD", kind: "capsule", a: [0.09, -0.035, 0.155], b: [0.0, -0.03, 0.165], radius: 0.004, k: 150, Fsafe: 1.0, red: 0.008, yellow: 0.020, color: "#14b8a6" },
+    { name: "portal vein", kind: "capsule", a: [0.09, -0.02, 0.17], b: [0.0, -0.015, 0.18], radius: 0.007, k: 150, Fsafe: 1.0, red: 0.010, yellow: 0.025, color: "#3b82f6" },
+  ];
+  const CBD = SCENE[3];
+  const CBD_MID = [0.045, -0.0325, 0.16];
+  const GB_CENTER = [0.10, -0.07, 0.145];
+
+  const PRESETS = {
+    umbilical: [0.0, 0.0, 0.0],
+    epigastric: [0.17, 0.02, 0.0],
+    subcostal: [0.12, -0.12, 0.0],
+    luq: [0.11, 0.08, 0.0],
+  };
+
+  // Vector helpers
+  const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const mul = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const norm = a => Math.hypot(a[0], a[1], a[2]);
+  const normalize = a => { const n = norm(a); return n > 1e-12 ? mul(a, 1/n) : [0,0,0]; };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+
+  function sphToDir(th, ph) {
+    const st = Math.sin(th);
+    return [st * Math.cos(ph), st * Math.sin(ph), Math.cos(th)];
+  }
+  function dirToSph(v) {
+    const r = norm(v);
+    if (r < 1e-9) return [0.05, 0.2, 0];
+    return [r, Math.acos(clamp(v[2]/r, -1, 1)), Math.atan2(v[1], v[0])];
+  }
+  function distStruct(st, p) {
+    if (st.kind === "ellipsoid") {
+      const q = [(p[0]-st.a[0])/st.b[0], (p[1]-st.a[1])/st.b[1], (p[2]-st.a[2])/st.b[2]];
+      const nq = norm(q);
+      const mb = Math.min(st.b[0], st.b[1], st.b[2]);
+      return nq > 0 ? (nq - 1) * mb : -mb;
+    }
+    const ab = sub(st.b, st.a);
+    const ab2 = dot(ab, ab);
+    const t = ab2 < 1e-18 ? 0 : clamp(dot(sub(p, st.a), ab) / ab2, 0, 1);
+    const closest = add(st.a, mul(ab, t));
+    return norm(sub(p, closest)) - st.radius;
+  }
+  function normalStruct(st, p) {
+    const h = 1e-4;
+    const g = [0,1,2].map(i => {
+      const e = [0,0,0]; e[i] = h;
+      return (distStruct(st, add(p, e)) - distStruct(st, sub(p, e))) / (2*h);
+    });
+    return normalize(g);
+  }
+
+  // State
+  let zoneScale = 1.0;
+  let govMode = "directional";
+  let camMode = "track";
+  let jawsOpen = true;
+  let lastSig = 1.0;
+  let autoTarget = null;
+  let botCounter = 1;
+
+  // Agents: Camera (PID), Gripper (User), plus stackable assisted robots
+  let agents = [];
+  function resetScene() {
+    botCounter = 1;
+    autoTarget = null;
+    agents = [
+      { id: "cam", name: "PID Camera Robot", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, color: "#f97316", vr: 0, vth: 0, vph: 0 },
+      { id: "grip", name: "Gripper (You)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, color: "#22c55e" },
+    ];
+    syncPortUI();
+    syncGripperSliders();
+  }
+
+  function getAgent(id) { return agents.find(a => a.id === id); }
+  function tipOf(a) { return add(a.port, mul(sphToDir(a.th, a.ph), a.r)); }
+
+  // Safety governor evaluation for a point p moving with desired Cartesian velocity vCmd
+  function applyGovernor(p, vCmd, mode) {
+    if (mode === "none" || norm(vCmd) < 1e-9) { lastSig = 1.0; return vCmd; }
+    const vHat = normalize(vCmd);
+    if (mode === "isotropic" || mode === "directional") {
+      let s = 1.0;
+      for (const st of SCENE) {
+        const d = distStruct(st, p);
+        const lo = st.red * zoneScale, hi = st.yellow * zoneScale;
+        if (d < hi) {
+          const n = normalStruct(st, p);
+          if (norm(n) < 1e-9) { lastSig = 0.0; return [0,0,0]; }
+          if (mode === "directional" && dot(vHat, n) >= 0) continue;
+          if (d <= lo) { lastSig = 0.0; return [0,0,0]; }
+          s = Math.min(s, (d - lo) / (hi - lo));
+        }
+      }
+      lastSig = s;
+      return mul(vCmd, s);
+    }
+    // VFI alternating half-space normal projection (fixed bounds)
+    const cons = [];
+    for (const st of SCENE) {
+      const d = distStruct(st, p);
+      const lo = st.red * zoneScale, hi = st.yellow * zoneScale;
+      if (d < hi) {
+        const n = normalStruct(st, p);
+        if (norm(n) < 1e-9) { lastSig = 0.0; return [0,0,0]; }
+        const vn0 = dot(vCmd, n);
+        if (vn0 < 0) {
+          const sig = d <= lo ? 0 : (d - lo) / (hi - lo);
+          cons.push([n, sig * vn0]);
+        }
+      }
+    }
+    let v = [...vCmd];
+    if (cons.length) {
+      for (let it = 0; it < 20; it++) {
+        let viol = 0;
+        for (const [n, b] of cons) {
+          const vn = dot(v, n);
+          if (vn < b) { viol = Math.max(viol, b - vn); v = add(v, mul(n, b - vn)); }
+        }
+        if (viol < 1e-9) break;
+      }
+    }
+    lastSig = Math.min(1, norm(v) / (norm(vCmd) + 1e-12));
+    return v;
+  }
+
+  // UI Sync
+  const selPort = document.getElementById("selPort");
+  const robotList = document.getElementById("robotList");
+  const slR = document.getElementById("slR"), slTh = document.getElementById("slTh"), slPh = document.getElementById("slPh");
+
+  function syncPortUI() {
+    const prev = selPort.value;
+    selPort.innerHTML = "";
+    robotList.innerHTML = "";
+    for (const a of agents) {
+      const opt = document.createElement("option");
+      opt.value = a.id; opt.textContent = `${a.name} (${(a.port[0]*100).toFixed(0)}, ${(a.port[1]*100).toFixed(0)} cm)`;
+      selPort.appendChild(opt);
+      const div = document.createElement("div");
+      div.className = "robot-item";
+      div.innerHTML = `<span><span style="color:${a.color}">●</span> <strong>${a.name}</strong></span>`;
+      if (a.role === "assist") {
+        const rm = document.createElement("button");
+        rm.className = "btn danger"; rm.style.padding = "2px 7px"; rm.style.fontSize = "10px"; rm.textContent = "Remove";
+        rm.onclick = () => { agents = agents.filter(x => x.id !== a.id); syncPortUI(); };
+        div.appendChild(rm);
+      } else {
+        const tag = document.createElement("span");
+        tag.style.color = "var(--muted)"; tag.textContent = a.role === "camera" ? "PID" : "Human";
+        div.appendChild(tag);
+      }
+      robotList.appendChild(div);
+    }
+    selPort.value = agents.some(a => a.id === prev) ? prev : "grip";
+    document.getElementById("stBots").textContent = String(agents.length);
+  }
+
+  function syncGripperSliders() {
+    const g = getAgent("grip");
+    slR.value = (g.r * 100).toFixed(1);
+    slTh.value = (g.th * 180 / Math.PI).toFixed(1);
+    slPh.value = (g.ph * 180 / Math.PI).toFixed(0);
+    document.getElementById("valR").textContent = `${(g.r*100).toFixed(1)} cm`;
+    document.getElementById("valTh").textContent = `${(g.th*180/Math.PI).toFixed(1)}°`;
+    document.getElementById("valPh").textContent = `${(g.ph*180/Math.PI).toFixed(0)}°`;
+  }
+
+  function moveGripperTowardSph(tr, tth, tph, dt, maxSpeed = 0.055) {
+    const g = getAgent("grip");
+    const cur = tipOf(g);
+    const des = add(g.port, mul(sphToDir(clamp(tth, 0.04, alphaMax), tph), clamp(tr, 0.03, reachMax)));
+    const diff = sub(des, cur);
+    const dn = norm(diff);
+    if (dn < 1e-5) { lastSig = 1.0; return; }
+    const vCmd = mul(normalize(diff), Math.min(dn / dt, maxSpeed));
+    const vSafe = applyGovernor(cur, vCmd, govMode);
+    const next = add(cur, mul(vSafe, dt));
+    const [nr, nth, nph] = dirToSph(sub(next, g.port));
+    g.r = clamp(nr, 0.03, reachMax);
+    g.th = clamp(nth, 0.04, alphaMax);
+    g.ph = nph;
+    syncGripperSliders();
+  }
+
+  // Controls events
+  [slR, slTh, slPh].forEach(sl => sl.addEventListener("input", () => {
+    autoTarget = null;
+    const g = getAgent("grip");
+    const targetR = parseFloat(slR.value) / 100;
+    const targetTh = parseFloat(slTh.value) * Math.PI / 180;
+    const targetPh = parseFloat(slPh.value) * Math.PI / 180;
+    moveGripperTowardSph(targetR, targetTh, targetPh, 0.06, 0.25);
+  }));
+  document.getElementById("selGov").onchange = e => { govMode = e.target.value; };
+  document.getElementById("selCam").onchange = e => {
+    camMode = e.target.value;
+    const b = document.getElementById("camBadge");
+    b.textContent = camMode === "track" ? "PID AUTO-TRACK" : camMode === "cbd" ? "PID LOCK CBD" : "MANUAL HOLD";
+  };
+  document.getElementById("slZs").oninput = e => {
+    zoneScale = parseFloat(e.target.value);
+    document.getElementById("valZs").textContent = `${zoneScale.toFixed(1)}×`;
+  };
+  document.getElementById("btnJaws").onclick = e => {
+    jawsOpen = !jawsOpen;
+    e.target.textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
+  };
+  document.getElementById("btnApproach").onclick = () => { autoTarget = add(CBD_MID, [0, 0, 0.008]); };
+  document.getElementById("btnRetreat").onclick = () => { autoTarget = [0.14, 0.01, 0.07]; };
+  document.getElementById("btnReset").onclick = resetScene;
+  document.getElementById("btnAddBot").onclick = () => {
+    const id = "bot" + (++botCounter);
+    const presets = [[0.12, -0.12, 0.0], [0.11, 0.08, 0.0], [0.05, -0.14, 0.0], [0.20, -0.05, 0.0]];
+    const p = presets[(botCounter - 2) % presets.length];
+    agents.push({
+      id, name: `Assisted Robot #${botCounter - 1}`, role: "assist",
+      port: [...p], r: 0.14, th: 0.45, ph: -1.5, color: "#a855f7", phase: botCounter * 1.3
+    });
+    syncPortUI();
+  };
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      const a = getAgent(selPort.value);
+      if (a && PRESETS[btn.dataset.preset]) {
+        a.port = [...PRESETS[btn.dataset.preset]];
+        syncPortUI();
+      }
+    };
+  });
+
+  // Keyboard control
+  const keys = {};
+  window.addEventListener("keydown", e => {
+    if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+    keys[e.key.toLowerCase()] = true;
+    if (e.key === " ") {
+      jawsOpen = !jawsOpen;
+      document.getElementById("btnJaws").textContent = jawsOpen ? "Jaws: Open" : "Jaws: Closed";
+    }
+  });
+  window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+  // Canvas Setup & Click-to-place port
+  const cvTop = document.getElementById("cvTop");
+  const cvCam = document.getElementById("cvCam");
+  const ctxTop = cvTop.getContext("2d");
+  const ctxCam = cvCam.getContext("2d");
+
+  function fitCanvas(cv) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = cv.getBoundingClientRect();
+    cv.width = Math.round(rect.width * dpr);
+    cv.height = Math.round(rect.height * dpr);
+    cv.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w: rect.width, h: rect.height };
+  }
+
+  // World (x cranial, y left) <-> Top-down canvas
+  const XMIN = -0.05, XMAX = 0.25, YMIN = -0.18, YMAX = 0.12;
+  function toTop(p, w, h) {
+    return [
+      ((p[0] - XMIN) / (XMAX - XMIN)) * w,
+      h - ((p[1] - YMIN) / (YMAX - YMIN)) * h,
+    ];
+  }
+  function fromTop(cx, cy, w, h) {
+    return [
+      XMIN + (cx / w) * (XMAX - XMIN),
+      YMIN + ((h - cy) / h) * (YMAX - YMIN),
+      0.0,
+    ];
+  }
+  cvTop.addEventListener("click", e => {
+    const rect = cvTop.getBoundingClientRect();
+    const a = getAgent(selPort.value);
+    if (!a) return;
+    a.port = fromTop(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+    syncPortUI();
+  });
+
+  // Simulation step
+  let tSim = 0;
+  function step(dt) {
+    tSim += dt;
+    const g = getAgent("grip");
+    const cam = getAgent("cam");
+
+    // Keyboard steering of gripper
+    let dr = 0, dth = 0, dph = 0;
+    if (keys["w"] || keys["arrowup"]) dr += 0.08;
+    if (keys["s"] || keys["arrowdown"]) dr -= 0.08;
+    if (keys["q"]) dth -= 0.7;
+    if (keys["e"]) dth += 0.7;
+    if (keys["a"] || keys["arrowleft"]) dph += 1.0;
+    if (keys["d"] || keys["arrowright"]) dph -= 1.0;
+    if (dr || dth || dph) {
+      autoTarget = null;
+      moveGripperTowardSph(g.r + dr * dt, g.th + dth * dt, g.ph + dph * dt, dt, 0.08);
+    } else if (autoTarget) {
+      const cur = tipOf(g);
+      const d = sub(autoTarget, cur);
+      if (norm(d) < 0.002) { autoTarget = null; }
+      else {
+        const [tr, tth, tph] = dirToSph(sub(autoTarget, g.port));
+        moveGripperTowardSph(tr, tth, tph, dt, 0.055);
+      }
+    }
+
+    // PID Camera Robot tracking (smooth PD)
+    if (camMode !== "manual") {
+      const focus = camMode === "track" ? tipOf(g) : CBD_MID;
+      const vec = sub(focus, cam.port);
+      const [fr, fth, fph] = dirToSph(vec);
+      const desiredR = clamp(fr - 0.075, 0.04, reachMax);
+      const desiredTh = clamp(fth, 0.05, alphaMax);
+      const kp = 14, kd = 6;
+      cam.vr += (kp * (desiredR - cam.r) - kd * cam.vr) * dt;
+      cam.vth += (kp * (desiredTh - cam.th) - kd * cam.vth) * dt;
+      let errPh = ((fph - cam.ph + Math.PI) % (2 * Math.PI)) - Math.PI;
+      cam.vph += (kp * errPh - kd * cam.vph) * dt;
+      cam.r = clamp(cam.r + cam.vr * dt, 0.04, reachMax);
+      cam.th = clamp(cam.th + cam.vth * dt, 0.05, alphaMax);
+      cam.ph += cam.vph * dt;
+    }
+
+    // Assisted robots gently hold safe retraction pose near gallbladder while avoiding CBD
+    for (const a of agents) {
+      if (a.role !== "assist") continue;
+      const orbit = [
+        GB_CENTER[0] + 0.025 * Math.cos(tSim * 0.4 + a.phase),
+        GB_CENTER[1] + 0.025 * Math.sin(tSim * 0.4 + a.phase),
+        GB_CENTER[2] - 0.025,
+      ];
+      const [rr, rth, rph] = dirToSph(sub(orbit, a.port));
+      a.r += (clamp(rr, 0.04, reachMax) - a.r) * 2.5 * dt;
+      a.th += (clamp(rth, 0.05, alphaMax) - a.th) * 2.5 * dt;
+      let ep = ((rph - a.ph + Math.PI) % (2 * Math.PI)) - Math.PI;
+      a.ph += ep * 2.5 * dt;
+    }
+
+    // Telemetry
+    const gTip = tipOf(g);
+    const cbdClear = distStruct(CBD, gTip);
+    let minClear = Infinity, force = 0;
+    for (const st of SCENE) {
+      const d = distStruct(st, gTip);
+      minClear = Math.min(minClear, d);
+      if (d < 0) force += st.k * (-d);
+    }
+    const zEl = document.getElementById("stZone");
+    let zone = "GREEN", zCls = "green";
+    if (cbdClear < CBD.red * zoneScale) { zone = "RED"; zCls = "red"; }
+    else if (cbdClear < CBD.yellow * zoneScale) { zone = "YELLOW"; zCls = "yellow"; }
+    document.getElementById("stClear").textContent = `${(cbdClear * 1000).toFixed(1)} mm`;
+    zEl.innerHTML = `<span class="badge ${zCls}">${zone}</span>`;
+    const fEl = document.getElementById("stForce");
+    fEl.textContent = `${force.toFixed(2)} N`;
+    fEl.style.color = force > 1.0 ? "#f87171" : force > 0 ? "#facc15" : "#4ade80";
+    document.getElementById("stSig").textContent = lastSig.toFixed(2);
+  }
+
+  // Draw top-down map
+  function drawTop() {
+    const { w, h } = fitCanvas(cvTop);
+    ctxTop.clearRect(0, 0, w, h);
+
+    // Subtle grid
+    ctxTop.strokeStyle = "rgba(148,163,184,0.12)";
+    ctxTop.lineWidth = 1;
+    for (let x = -0.05; x <= 0.251; x += 0.05) {
+      const [px] = toTop([x, 0, 0], w, h);
+      ctxTop.beginPath(); ctxTop.moveTo(px, 0); ctxTop.lineTo(px, h); ctxTop.stroke();
+    }
+    for (let y = -0.15; y <= 0.121; y += 0.05) {
+      const [, py] = toTop([0, y, 0], w, h);
+      ctxTop.beginPath(); ctxTop.moveTo(0, py); ctxTop.lineTo(w, py); ctxTop.stroke();
+    }
+
+    // Observable (red) vs Controllable (green) sample points at z = 0.15 m
+    const cam = getAgent("cam");
+    const camTip = tipOf(cam);
+    const camAxis = sphToDir(cam.th, cam.ph);
+    const nonCamPorts = agents.filter(a => a.role !== "camera").map(a => a.port);
+    const cosFov = Math.cos(fovHalf), cosA = Math.cos(alphaMax);
+    for (let ix = 0; ix < 44; ix++) {
+      for (let iy = 0; iy < 38; iy++) {
+        const pt = [XMIN + (ix + 0.5) / 44 * (XMAX - XMIN), YMIN + (iy + 0.5) / 38 * (YMAX - YMIN), 0.15];
+        const dc = sub(pt, camTip); const dn = norm(dc);
+        if (dn > 0.15 || dot(dc, camAxis) / dn < cosFov) continue;
+        let reach = false;
+        for (const op of nonCamPorts) {
+          const dp = sub(pt, op); const r = norm(dp);
+          if (r < reachMax && dp[2] / r > cosA) { reach = true; break; }
+        }
+        const [px, py] = toTop(pt, w, h);
+        ctxTop.fillStyle = reach ? "rgba(34,197,94,0.28)" : "rgba(239,68,68,0.25)";
+        ctxTop.fillRect(px - 3, py - 3, 6, 6);
+      }
+    }
+
+    // Anatomy
+    for (const st of SCENE) {
+      if (st.kind === "ellipsoid") {
+        const [cx, cy] = toTop(st.a, w, h);
+        const rx = (st.b[0] / (XMAX - XMIN)) * w;
+        const ry = (st.b[1] / (YMAX - YMIN)) * h;
+        ctxTop.fillStyle = st.color + "aa";
+        ctxTop.beginPath(); ctxTop.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctxTop.fill();
+        ctxTop.fillStyle = "#e2e8f0"; ctxTop.font = "10px sans-serif";
+        ctxTop.fillText(st.name, cx - 22, cy + 3);
+      } else {
+        const [ax, ay] = toTop(st.a, w, h);
+        const [bx, by] = toTop(st.b, w, h);
+        if (st.name === "CBD") {
+          ctxTop.strokeStyle = "rgba(234,179,8,0.28)";
+          ctxTop.lineWidth = (st.yellow * zoneScale * 2 / (XMAX - XMIN)) * w;
+          ctxTop.lineCap = "round";
+          ctxTop.beginPath(); ctxTop.moveTo(ax, ay); ctxTop.lineTo(bx, by); ctxTop.stroke();
+          ctxTop.strokeStyle = "rgba(239,68,68,0.35)";
+          ctxTop.lineWidth = (st.red * zoneScale * 2 / (XMAX - XMIN)) * w;
+          ctxTop.beginPath(); ctxTop.moveTo(ax, ay); ctxTop.lineTo(bx, by); ctxTop.stroke();
+        }
+        ctxTop.strokeStyle = st.color;
+        ctxTop.lineWidth = Math.max(4, st.radius * 1200);
+        ctxTop.lineCap = "round";
+        ctxTop.beginPath(); ctxTop.moveTo(ax, ay); ctxTop.lineTo(bx, by); ctxTop.stroke();
+      }
+    }
+
+    // Agents (port + shaft + tip)
+    for (const a of agents) {
+      const [px, py] = toTop(a.port, w, h);
+      const t = tipOf(a);
+      const [tx, ty] = toTop(t, w, h);
+      ctxTop.strokeStyle = a.color;
+      ctxTop.lineWidth = a.role === "camera" ? 3 : 2.5;
+      ctxTop.beginPath(); ctxTop.moveTo(px, py); ctxTop.lineTo(tx, ty); ctxTop.stroke();
+      // Port marker
+      ctxTop.fillStyle = "#0f172a"; ctxTop.strokeStyle = a.color; ctxTop.lineWidth = 2.2;
+      ctxTop.beginPath(); ctxTop.arc(px, py, 6, 0, Math.PI * 2); ctxTop.fill(); ctxTop.stroke();
+      // Tip marker
+      ctxTop.fillStyle = a.color;
+      ctxTop.beginPath(); ctxTop.arc(tx, ty, 4.5, 0, Math.PI * 2); ctxTop.fill();
+      ctxTop.fillStyle = "#f8fafc"; ctxTop.font = "bold 10px sans-serif";
+      ctxTop.fillText(a.role === "camera" ? "CAM" : a.role === "gripper" ? "GRIP" : a.name.replace("Assisted Robot ", "R"), px + 8, py - 6);
+    }
+  }
+
+  // Draw simulated 2D endoscopic camera feed
+  function drawCam() {
+    const { w, h } = fitCanvas(cvCam);
+    ctxCam.clearRect(0, 0, w, h);
+
+    // Circular laparoscopic vignette
+    const rView = Math.min(w, h) * 0.48;
+    const cx = w / 2, cy = h / 2;
+    ctxCam.save();
+    ctxCam.beginPath(); ctxCam.arc(cx, cy, rView, 0, Math.PI * 2); ctxCam.clip();
+    ctxCam.fillStyle = "#1a0f12";
+    ctxCam.fillRect(0, 0, w, h);
+
+    const cam = getAgent("cam");
+    const camTip = tipOf(cam);
+    const f = sphToDir(cam.th, cam.ph); // optical axis (+z_c)
+    let right = cross(f, [0, 0, 1]);
+    if (norm(right) < 1e-4) right = [1, 0, 0];
+    right = normalize(right);
+    const up = normalize(cross(right, f));
+    const focal = rView / Math.tan(fovHalf);
+
+    function proj(p) {
+      const rel = sub(p, camTip);
+      const zc = dot(rel, f);
+      if (zc <= 0.005) return null;
+      return [cx + (dot(rel, right) / zc) * focal, cy - (dot(rel, up) / zc) * focal, zc];
+    }
+
+    // Draw anatomy sorted back-to-front
+    for (const st of SCENE) {
+      if (st.kind === "ellipsoid") {
+        const pr = proj(st.a);
+        if (!pr) continue;
+        const rx = (st.b[0] / pr[2]) * focal;
+        const ry = (st.b[1] / pr[2]) * focal;
+        ctxCam.fillStyle = st.color + "cc";
+        ctxCam.beginPath(); ctxCam.ellipse(pr[0], pr[1], Math.max(4, rx), Math.max(4, ry), 0, 0, Math.PI * 2); ctxCam.fill();
+        ctxCam.fillStyle = "rgba(255,255,255,0.85)"; ctxCam.font = "11px sans-serif";
+        ctxCam.fillText(st.name, pr[0] - 20, pr[1]);
+      } else {
+        const pa = proj(st.a), pb = proj(st.b);
+        if (!pa || !pb) continue;
+        const lw = Math.max(3, (st.radius * 2 / ((pa[2] + pb[2]) * 0.5)) * focal);
+        ctxCam.strokeStyle = st.color; ctxCam.lineWidth = lw; ctxCam.lineCap = "round";
+        ctxCam.beginPath(); ctxCam.moveTo(pa[0], pa[1]); ctxCam.lineTo(pb[0], pb[1]); ctxCam.stroke();
+      }
+    }
+
+    // Draw gripper & assisted robots
+    for (const a of agents) {
+      if (a.role === "camera") continue;
+      const tip = tipOf(a);
+      const base = add(a.port, mul(sphToDir(a.th, a.ph), Math.max(0.01, a.r - 0.06)));
+      const p1 = proj(base), p2 = proj(tip);
+      if (!p2) continue;
+      if (p1) {
+        ctxCam.strokeStyle = "#cbd5e1"; ctxCam.lineWidth = 6; ctxCam.lineCap = "round";
+        ctxCam.beginPath(); ctxCam.moveTo(p1[0], p1[1]); ctxCam.lineTo(p2[0], p2[1]); ctxCam.stroke();
+      }
+      // Jaws for human gripper
+      const spread = a.role === "gripper" ? (jawsOpen ? 10 : 2) : 4;
+      ctxCam.strokeStyle = a.color; ctxCam.lineWidth = 3;
+      ctxCam.beginPath();
+      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(p2[0] + spread, p2[1] - 12);
+      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(p2[0] - spread, p2[1] - 12);
+      ctxCam.stroke();
+    }
+
+    // Center crosshair
+    ctxCam.strokeStyle = "rgba(255,255,255,0.28)"; ctxCam.lineWidth = 1;
+    ctxCam.beginPath();
+    ctxCam.moveTo(cx - 12, cy); ctxCam.lineTo(cx + 12, cy);
+    ctxCam.moveTo(cx, cy - 12); ctxCam.lineTo(cx, cy + 12);
+    ctxCam.stroke();
+    ctxCam.restore();
+
+    // Lens ring
+    ctxCam.strokeStyle = "#334155"; ctxCam.lineWidth = 3;
+    ctxCam.beginPath(); ctxCam.arc(cx, cy, rView, 0, Math.PI * 2); ctxCam.stroke();
+  }
+
+  let lastT = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.04, (now - lastT) / 1000);
+    lastT = now;
+    step(dt);
+    drawTop();
+    drawCam();
+    requestAnimationFrame(loop);
+  }
+
+  resetScene();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
