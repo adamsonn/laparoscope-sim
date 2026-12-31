@@ -155,6 +155,12 @@
     <div class="row">
       <button class="btn" id="btnLidar">LiDAR Map: OFF</button>
       <button class="btn" id="btnClearMap" style="display:none;">Clear Map</button>
+      <select id="selGame" style="width:auto;padding:5px 8px;font-size:12px;">
+        <option value="off" selected>Skill Game: OFF</option>
+        <option value="circle">Trace: Circle</option>
+        <option value="fig8">Trace: Figure-8</option>
+        <option value="line">Trace: Line</option>
+      </select>
       <button class="btn green" id="btnAddBot">+ Add Gripper 2 (max 3)</button>
       <button class="btn" id="btnReset">Reset Scene</button>
     </div>
@@ -402,6 +408,10 @@
   let lidarOn = false;
   let lidarPts = []; // {p:[x,y,z], n:[nx,ny,nz], spec:0..1, color}
   const LIDAR_MAX = 420;
+  let gameMode = "off", gameT = 0, gameErrSum = 0, gameErrCnt = 0;
+  document.getElementById("selGame").onchange = e => {
+    gameMode = e.target.value; gameT = 0; gameErrSum = 0; gameErrCnt = 0;
+  };
   // Box-Muller Gaussian white noise generator
   function randn() {
     let u = 0, v = 0;
@@ -1507,13 +1517,63 @@
         ctxCam.strokeStyle = "#cbd5e1"; ctxCam.lineWidth = 6; ctxCam.lineCap = "round";
         ctxCam.beginPath(); ctxCam.moveTo(p1[0], p1[1]); ctxCam.lineTo(p2[0], p2[1]); ctxCam.stroke();
       }
-      // Jaws for human gripper
-      const spread = a.role === "gripper" ? (jawsOpen ? 10 : 2) : 4;
-      ctxCam.strokeStyle = a.color; ctxCam.lineWidth = 3;
+      // Jaws rotate with the arm's Roll Dial angle (psi) relative to camera horizon!
+      const spread = a.role === "gripper" ? (jawsOpen ? 10 : 2) : 5;
+      const jawLen = 14;
+      const relPsi = (a.psi || 0) - (cam.psi || 0);
+      const ux = Math.cos(relPsi), uy = Math.sin(relPsi);     // jaw spread axis
+      const fx = -Math.sin(relPsi), fy = -Math.cos(relPsi);   // jaw forward axis
+      const j1x = p2[0] + fx * jawLen + ux * spread;
+      const j1y = p2[1] + fy * jawLen + uy * spread;
+      const j2x = p2[0] + fx * jawLen - ux * spread;
+      const j2y = p2[1] + fy * jawLen - uy * spread;
+      ctxCam.strokeStyle = a.color; ctxCam.lineWidth = 3.2; ctxCam.lineCap = "round";
       ctxCam.beginPath();
-      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(p2[0] + spread, p2[1] - 12);
-      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(p2[0] - spread, p2[1] - 12);
+      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(j1x, j1y);
+      ctxCam.moveTo(p2[0], p2[1]); ctxCam.lineTo(j2x, j2y);
       ctxCam.stroke();
+      // Subtle roll pivot hub dot
+      ctxCam.fillStyle = "#f8fafc";
+      ctxCam.beginPath(); ctxCam.arc(p2[0], p2[1], 2.5, 0, Math.PI * 2); ctxCam.fill();
+    }
+
+    // Optional Skill Tracing Game overlay (Circle / Figure-8 / Line) in camera view
+    if (gameMode !== "off") {
+      gameT += 0.016;
+      const R = rView * 0.42;
+      const pathPt = u => {
+        if (gameMode === "circle") return [cx + R * Math.cos(u), cy + R * Math.sin(u)];
+        if (gameMode === "fig8") return [cx + R * Math.sin(u), cy + R * 0.55 * Math.sin(2 * u)];
+        return [cx + R * Math.sin(u), cy];
+      };
+      ctxCam.save();
+      ctxCam.strokeStyle = "rgba(250,204,21,0.55)"; ctxCam.lineWidth = 2; ctxCam.setLineDash([5, 5]);
+      ctxCam.beginPath();
+      for (let k = 0; k <= 64; k++) {
+        const [px, py] = pathPt((k / 64) * Math.PI * 2);
+        if (k === 0) ctxCam.moveTo(px, py); else ctxCam.lineTo(px, py);
+      }
+      ctxCam.stroke(); ctxCam.setLineDash([]);
+      // Moving target ring
+      const [tx, ty] = pathPt(gameT * 0.85);
+      ctxCam.strokeStyle = "#facc15"; ctxCam.lineWidth = 2.5;
+      ctxCam.beginPath(); ctxCam.arc(tx, ty, 12, 0, Math.PI * 2); ctxCam.stroke();
+      // Live error from Gripper 1 tip to target ring
+      const gProj = proj(tipOf(getAgent("grip")));
+      if (gProj) {
+        const errPx = Math.hypot(gProj[0] - tx, gProj[1] - ty);
+        gameErrSum += errPx; gameErrCnt++;
+        const avgPx = gameErrSum / Math.max(1, gameErrCnt);
+        const pct = Math.max(0, Math.min(100, Math.round(100 - avgPx * 0.8)));
+        ctxCam.fillStyle = "rgba(15,23,42,0.75)";
+        ctxCam.fillRect(cx - 88, cy - rView + 14, 176, 22);
+        ctxCam.fillStyle = pct > 70 ? "#4ade80" : pct > 40 ? "#facc15" : "#f87171";
+        ctxCam.font = "bold 11px sans-serif";
+        ctxCam.textAlign = "center";
+        ctxCam.fillText(`Trace Score: ${pct}% · ${gameT.toFixed(1)}s`, cx, cy - rView + 29);
+        ctxCam.textAlign = "left";
+      }
+      ctxCam.restore();
     }
 
     // Center crosshair
