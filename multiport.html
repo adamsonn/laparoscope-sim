@@ -92,13 +92,13 @@
       background: linear-gradient(180deg, #0b1220, #1e293b 50%, #0b1220);
       border: 1px solid var(--border); cursor: ns-resize; overflow: hidden;
     }
-    .wheel-crit { position: absolute; left: 0; right: 0; height: 2px; background: #f97316; opacity: 0.85; pointer-events: none; }
+    .wheel-crit { position: absolute; left: 0; right: 0; height: 2px; background: #f97316; opacity: 0.85; pointer-events: none; z-index: 1; }
     .wheel-thumb {
       position: absolute; left: 6px; right: 6px; height: 28px; border-radius: 10px;
       background: linear-gradient(180deg, #3b82f6, #1d4ed8); border: 1px solid #93c5fd;
       color: #fff; font-size: 11px; font-weight: 700;
       display: flex; align-items: center; justify-content: center;
-      transform: translateY(-50%); pointer-events: none;
+      transform: translateY(-50%); pointer-events: none; z-index: 2; will-change: top;
     }
     .roll-dial {
       position: relative; width: 112px; height: 112px; border-radius: 50%;
@@ -745,11 +745,11 @@
     if (!a) return;
     const pct = clamp((a.r - 0.03) / (reachMax - 0.03), 0, 1);
     const thumb = document.getElementById("gp-thumb");
-    thumb.style.top = `${(1 - pct) * 84 + 8}%`;
+    thumb.style.top = `${(1 - pct) * 72 + 14}%`;
     thumb.textContent = (a.r * 100).toFixed(1);
     document.getElementById("gp-wheel-out").textContent = `${(a.r * 100).toFixed(1)} cm`;
     const critPct = clamp((0.126 - 0.03) / (reachMax - 0.03), 0, 1);
-    document.getElementById("gp-crit").style.top = `${(1 - critPct) * 84 + 8}%`;
+    document.getElementById("gp-crit").style.top = `${(1 - critPct) * 72 + 14}%`;
     const psiDeg = Math.round(((a.psi || 0) * 180) / Math.PI);
     document.getElementById("gp-rotor").style.transform = `rotate(${psiDeg}deg)`;
     const joyAxes = document.getElementById("gp-joy-axes");
@@ -777,18 +777,19 @@
     }
   }
 
-  // Tactile Depth Scroll Wheel (mouse + touch)
+  // Tactile Depth Scroll Wheel (smooth relative drag, 2.2x gentler sensitivity, mouse + touch)
   const gpWheel = document.getElementById("gp-wheel");
   let wheelDrag = false;
   let wheelTargetR = null;
-  function setWheelFromY(clientY) {
-    const rect = gpWheel.getBoundingClientRect();
-    const frac = clamp(1 - (clientY - rect.top) / rect.height, 0, 1);
+  let wheelStartY = 0;
+  let wheelStartR = 0;
+  function updateWheelDrag(clientY) {
     const a = getPilot();
     if (!a) return;
     autoTarget = null;
-    // Fixed linear range [0.03, reachMax] so thumb position NEVER jumps or bounces with tilt!
-    let targetR = 0.03 + frac * (reachMax - 0.03);
+    const rect = gpWheel.getBoundingClientRect();
+    const deltaFrac = (wheelStartY - clientY) / (rect.height * 2.2);
+    let targetR = wheelStartR + deltaFrac * (reachMax - 0.03);
     const zFloorMax = (Z_FLOOR - a.port[2]) / Math.max(Math.cos(a.th), 0.1);
     targetR = clamp(targetR, 0.03, Math.min(reachMax, zFloorMax));
     // One-way safety ladder: pulling back (targetR < a.r) is ALWAYS allowed; pushing forward respects Safety mode!
@@ -804,8 +805,16 @@
     if (a.qRef) a.qRef[0] = targetR;
     syncGamepadUI();
   }
-  gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
-  gpWheel.addEventListener("pointermove", e => { if (wheelDrag) setWheelFromY(e.clientY); });
+  gpWheel.addEventListener("pointerdown", e => {
+    const a = getPilot();
+    if (!a) return;
+    wheelDrag = true;
+    wheelStartY = e.clientY;
+    wheelStartR = a.r;
+    wheelTargetR = a.r;
+    gpWheel.setPointerCapture(e.pointerId);
+  });
+  gpWheel.addEventListener("pointermove", e => { if (wheelDrag) updateWheelDrag(e.clientY); });
   gpWheel.addEventListener("pointerup", () => { wheelDrag = false; wheelTargetR = null; });
   gpWheel.addEventListener("pointercancel", () => { wheelDrag = false; wheelTargetR = null; });
 
