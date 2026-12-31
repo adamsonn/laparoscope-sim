@@ -211,8 +211,10 @@
           <div id="gp-hub" class="roll-hub">0°</div>
         </div>
         <div class="row" style="justify-content:center;">
-          <button class="btn primary" id="gp-btn-jaws" style="padding:5px 10px;font-size:11px;">Jaws: Open</button>
-          <button class="btn" id="gp-btn-mode" style="padding:5px 10px;font-size:11px;">Safety: ON</button>
+          <button class="btn primary" id="gp-btn-jaws" style="padding:5px 9px;font-size:11px;">Jaws: Open</button>
+          <button class="btn green" id="gp-btn-pid" style="padding:5px 9px;font-size:11px;">PID: ON</button>
+          <button class="btn" id="gp-btn-rlock" style="padding:5px 9px;font-size:11px;">r: Free</button>
+          <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: ON</button>
         </div>
       </div>
 
@@ -359,14 +361,78 @@
   let autoTarget = null;
   let botCounter = 1;
 
+  // Exact Lagrangian rigid-body variable-length spherical pendulum physics (Eqs. 4-8)
+  const PHYS = { m_s: 0.20, m_h: 0.30, M: 0.50, g: 9.81, F_p: 0.157, F_c: 1.5, c_a: 5.0, k_w: 0.6, c_w: 0.05 };
+  function s_c(r) { return (PHYS.m_s * (r - L / 2) + PHYS.m_h * (r - L)) / PHYS.M; }
+  function I_r(r) { return (PHYS.m_s / (3 * L)) * (r**3 - (r - L)**3) + PHYS.m_h * (r - L)**2; }
+
+  function stepLagrangianArm(a, dt, q_ref, pidOn) {
+    if (a.vr === undefined) { a.vr = 0; a.vth = 0; a.vph = 0; }
+    if (a.rLocked === undefined) a.rLocked = false;
+    const subSteps = 4, h = dt / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      const r = a.r, th = a.th, ph = a.ph;
+      const vr = a.rLocked ? 0 : a.vr, vth = a.vth, vph = a.vph;
+      const sc = s_c(r), I = I_r(r), Ip = 2 * PHYS.M * sc;
+      const sth = Math.sin(th), cth = Math.cos(th), s2 = Math.max(sth * sth, 1e-4);
+
+      // Gravity + wall + pneumoperitoneum compensation
+      let Fr = 0, tauTh = 0, tauPh = 0;
+      if (pidOn && q_ref) {
+        const er = q_ref[0] - r, eth = q_ref[1] - th;
+        const eph = ((q_ref[2] - ph + Math.PI) % (2 * Math.PI)) - Math.PI;
+        const wnR = 16, wnA = 10, z = 0.9;
+        Fr = (PHYS.F_p - PHYS.M * PHYS.g * cth) + PHYS.M * (wnR * wnR * er - 2 * z * wnR * vr) + PHYS.F_c * Math.tanh(vr / 0.005);
+        tauTh = (PHYS.k_w * th + PHYS.M * PHYS.g * sc * sth) + I * (wnA * wnA * eth - 2 * z * wnA * vth);
+        tauPh = I * s2 * (wnA * wnA * eph - 2 * z * wnA * vph);
+      }
+
+      // Tissue contact force at tip
+      const pTip = tipOf(a);
+      let Ftip = [0, 0, 0];
+      for (const st of SCENE) {
+        const d = distStruct(st, pTip);
+        if (d < 0) {
+          const n = normalStruct(st, pTip);
+          Ftip = add(Ftip, mul(n, st.k * (-d)));
+        }
+      }
+      const erHat = sphToDir(th, ph);
+      const etHat = [Math.cos(th) * Math.cos(ph), Math.cos(th) * Math.sin(ph), -Math.sin(th)];
+      const epHat = [-Math.sin(ph), Math.cos(ph), 0];
+      const FtipR = dot(Ftip, erHat);
+      const tauTipTh = r * dot(Ftip, etHat);
+      const tauTipPh = r * sth * dot(Ftip, epHat);
+
+      // Euler-Lagrange accelerations (Eqs. 6-8)
+      const Ffric = PHYS.F_c * Math.tanh(vr / 1e-3) + PHYS.c_a * vr;
+      const ar = a.rLocked ? 0 : (PHYS.M * sc * (vth * vth + s2 * vph * vph) + PHYS.M * PHYS.g * cth + Fr - PHYS.F_p - Ffric + FtipR) / PHYS.M;
+      const ath = (-Ip * vr * vth + I * sth * cth * vph * vph - PHYS.M * PHYS.g * sc * sth - PHYS.k_w * th - PHYS.c_w * vth + tauTh + tauTipTh) / I;
+      const aph = (-Ip * vr * s2 * vph - 2 * I * sth * cth * vth * vph - PHYS.c_w * s2 * vph + tauPh + tauTipPh) / (I * s2);
+
+      a.vr = a.rLocked ? 0 : vr + ar * h;
+      a.vth = vth + ath * h;
+      a.vph = vph + aph * h;
+      a.r += a.vr * h;
+      a.th += a.vth * h;
+      a.ph += a.vph * h;
+
+      // Hard physical bounds: depth [3 cm, L-t_w] and trocar cone wall [2°, 50°]
+      if (a.r < 0.03) { a.r = 0.03; a.vr = Math.max(0, a.vr); }
+      if (a.r > reachMax) { a.r = reachMax; a.vr = Math.min(0, a.vr); }
+      if (a.th < 0.04) { a.th = 0.04; a.vth = Math.max(0, a.vth); }
+      if (a.th > alphaMax) { a.th = alphaMax; a.vth = Math.min(0, a.vth); }
+    }
+  }
+
   // Agents: Camera (PID), Gripper (User), plus stackable assisted robots
   let agents = [];
   function resetScene() {
     botCounter = 1;
     autoTarget = null;
     agents = [
-      { id: "cam", name: "PID Camera Robot", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, color: "#f97316", vr: 0, vth: 0, vph: 0 },
-      { id: "grip", name: "Gripper (You)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, color: "#22c55e" },
+      { id: "cam", name: "PID Camera Robot", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, psi: 0, color: "#f97316", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.11, 0.48, -0.65] },
+      { id: "grip", name: "Gripper (You)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, psi: 0, color: "#22c55e", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.16, 0.50, -2.4] },
     ];
     syncPortUI();
     syncGripperSliders();
@@ -502,6 +568,18 @@
       ? "radial-gradient(circle at 35% 30%, #a855f7, #7e22ce)"
       : "radial-gradient(circle at 35% 30%, #22c55e, #15803d)";
     puck.textContent = a.role === "camera" ? "CAM" : a.role === "assist" ? "BOT" : "GRIP";
+    const pidBtn = document.getElementById("gp-btn-pid");
+    if (pidBtn) {
+      const isOn = a.pidOn !== false;
+      pidBtn.textContent = isOn ? "PID: ON" : "PID: OFF";
+      pidBtn.classList.toggle("green", isOn);
+      pidBtn.classList.toggle("danger", !isOn);
+    }
+    const rBtn = document.getElementById("gp-btn-rlock");
+    if (rBtn) {
+      rBtn.textContent = a.rLocked ? "r: Locked" : "r: Free";
+      rBtn.classList.toggle("primary", !!a.rLocked);
+    }
   }
 
   // Tactile Depth Scroll Wheel (mouse + touch)
@@ -514,8 +592,8 @@
     if (!a) return;
     autoTarget = null;
     const targetR = 0.03 + frac * (reachMax - 0.03);
-    if (a.id === "grip") moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35);
-    else { a.r = clamp(targetR, 0.03, reachMax); }
+    if (a.id === "grip") { moveGripperTowardSph(targetR, a.th, a.ph, 0.05, 0.35); a.qRef = [a.r, a.th, a.ph]; }
+    else { a.r = clamp(targetR, 0.03, reachMax); if (a.qRef) a.qRef[0] = a.r; }
     syncGamepadUI();
   }
   gpWheel.addEventListener("pointerdown", e => { wheelDrag = true; gpWheel.setPointerCapture(e.pointerId); setWheelFromY(e.clientY); });
@@ -568,6 +646,20 @@
     e.target.textContent = govMode === "none" ? "Safety: OFF" : "Safety: ON";
     e.target.classList.toggle("primary", govMode !== "none");
   };
+  document.getElementById("gp-btn-pid").onclick = () => {
+    const a = getPilot();
+    if (!a) return;
+    a.pidOn = !a.pidOn;
+    if (a.pidOn) a.qRef = [a.r, a.th, a.ph];
+    syncGamepadUI();
+  };
+  document.getElementById("gp-btn-rlock").onclick = () => {
+    const a = getPilot();
+    if (!a) return;
+    a.rLocked = !a.rLocked;
+    if (a.rLocked) a.vr = 0;
+    syncGamepadUI();
+  };
 
   function syncGripperSliders() {
     const g = getAgent("grip");
@@ -604,6 +696,7 @@
     const targetTh = parseFloat(slTh.value) * Math.PI / 180;
     const targetPh = parseFloat(slPh.value) * Math.PI / 180;
     moveGripperTowardSph(targetR, targetTh, targetPh, 0.06, 0.25);
+    g.qRef = [g.r, g.th, g.ph];
   }));
   document.getElementById("selGov").onchange = e => { govMode = e.target.value; };
   document.getElementById("selCam").onchange = e => {
@@ -628,7 +721,8 @@
     const p = presets[(botCounter - 2) % presets.length];
     agents.push({
       id, name: `Assisted Robot #${botCounter - 1}`, role: "assist",
-      port: [...p], r: 0.14, th: 0.45, ph: -1.5, color: "#a855f7", phase: botCounter * 1.3
+      port: [...p], r: 0.14, th: 0.45, ph: -1.5, psi: 0, color: "#a855f7",
+      phase: botCounter * 1.3, vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.14, 0.45, -1.5]
     });
     syncPortUI();
   };
@@ -850,9 +944,12 @@
     if (keys["e"]) dth += 0.7;
     if (keys["a"] || keys["arrowleft"]) dph += 1.0;
     if (keys["d"] || keys["arrowright"]) dph -= 1.0;
+    // Step Gripper with full Lagrangian physics (falls under gravity when PID is OFF!)
+    if (!g.qRef) g.qRef = [g.r, g.th, g.ph];
     if (dr || dth || dph) {
       autoTarget = null;
       moveGripperTowardSph(g.r + dr * dt, g.th + dth * dt, g.ph + dph * dt, dt, 0.08);
+      g.qRef = [g.r, g.th, g.ph];
     } else if (autoTarget) {
       const cur = tipOf(g);
       const d = sub(autoTarget, cur);
@@ -860,25 +957,22 @@
       else {
         const [tr, tth, tph] = dirToSph(sub(autoTarget, g.port));
         moveGripperTowardSph(tr, tth, tph, dt, 0.055);
+        g.qRef = [g.r, g.th, g.ph];
       }
+    } else if (g.pidOn === false || !joyDrag) {
+      // Passive Lagrangian dynamics when not actively dragging joystick
+      stepLagrangianArm(g, dt, g.qRef, g.pidOn !== false);
+      syncGripperSliders();
     }
 
-    // PID Camera Robot tracking (smooth PD)
-    if (camMode !== "manual") {
+    // PID Camera Robot tracking (full Lagrangian physics; falls when PID: OFF!)
+    if (!cam.qRef) cam.qRef = [cam.r, cam.th, cam.ph];
+    if (camMode !== "manual" && cam.pidOn !== false) {
       const focus = camMode === "track" ? tipOf(g) : CBD_MID;
-      const vec = sub(focus, cam.port);
-      const [fr, fth, fph] = dirToSph(vec);
-      const desiredR = clamp(fr - 0.075, 0.04, reachMax);
-      const desiredTh = clamp(fth, 0.05, alphaMax);
-      const kp = 14, kd = 6;
-      cam.vr += (kp * (desiredR - cam.r) - kd * cam.vr) * dt;
-      cam.vth += (kp * (desiredTh - cam.th) - kd * cam.vth) * dt;
-      let errPh = ((fph - cam.ph + Math.PI) % (2 * Math.PI)) - Math.PI;
-      cam.vph += (kp * errPh - kd * cam.vph) * dt;
-      cam.r = clamp(cam.r + cam.vr * dt, 0.04, reachMax);
-      cam.th = clamp(cam.th + cam.vth * dt, 0.05, alphaMax);
-      cam.ph += cam.vph * dt;
+      const [fr, fth, fph] = dirToSph(sub(focus, cam.port));
+      cam.qRef = [clamp(fr - 0.075, 0.04, reachMax), clamp(fth, 0.05, alphaMax), fph];
     }
+    stepLagrangianArm(cam, dt, cam.qRef, cam.pidOn !== false);
 
     // Gamepad joystick steering of the selected pilot arm (Camera, Gripper, or Assisted Robot)
     if (Math.hypot(joyVec[0], joyVec[1]) > 0.05) {
@@ -889,8 +983,10 @@
         const nPh = pArm.ph - joyVec[0] * 1.15 * dt;
         if (pArm.id === "grip") {
           moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
+          pArm.qRef = [pArm.r, pArm.th, pArm.ph];
         } else {
           pArm.th = nTh; pArm.ph = nPh;
+          pArm.qRef = [pArm.r, pArm.th, pArm.ph];
           if (pArm.id === "cam" && camMode !== "manual") {
             camMode = "manual";
             document.getElementById("selCam").value = "manual";
@@ -901,19 +997,19 @@
       }
     }
 
-    // Assisted robots gently hold safe retraction pose near gallbladder while avoiding CBD
+    // Assisted robots run full Lagrangian physics (fall when PID: OFF!)
     for (const a of agents) {
-      if (a.role !== "assist" || a.id === pilotId) continue;
-      const orbit = [
-        GB_CENTER[0] + 0.025 * Math.cos(tSim * 0.4 + a.phase),
-        GB_CENTER[1] + 0.025 * Math.sin(tSim * 0.4 + a.phase),
-        GB_CENTER[2] - 0.025,
-      ];
-      const [rr, rth, rph] = dirToSph(sub(orbit, a.port));
-      a.r += (clamp(rr, 0.04, reachMax) - a.r) * 2.5 * dt;
-      a.th += (clamp(rth, 0.05, alphaMax) - a.th) * 2.5 * dt;
-      let ep = ((rph - a.ph + Math.PI) % (2 * Math.PI)) - Math.PI;
-      a.ph += ep * 2.5 * dt;
+      if (a.role !== "assist") continue;
+      if (a.id !== pilotId && a.pidOn !== false) {
+        const orbit = [
+          GB_CENTER[0] + 0.025 * Math.cos(tSim * 0.4 + a.phase),
+          GB_CENTER[1] + 0.025 * Math.sin(tSim * 0.4 + a.phase),
+          GB_CENTER[2] - 0.025,
+        ];
+        const [rr, rth, rph] = dirToSph(sub(orbit, a.port));
+        a.qRef = [clamp(rr, 0.04, reachMax), clamp(rth, 0.05, alphaMax), rph];
+      }
+      stepLagrangianArm(a, dt, a.qRef, a.pidOn !== false);
     }
 
     // Telemetry
