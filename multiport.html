@@ -234,6 +234,11 @@
           <button class="btn green" id="gp-btn-pid" style="padding:5px 9px;font-size:11px;">PID: ON</button>
           <button class="btn" id="gp-btn-rlock" style="padding:5px 9px;font-size:11px;">r: Free</button>
           <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: ON</button>
+          <button class="btn" id="gp-btn-noise" style="padding:5px 9px;font-size:11px;">Noise: OFF</button>
+        </div>
+        <div style="width:100%;max-width:240px;margin-top:4px;">
+          <label style="font-size:10.5px;">Handle Noise <span class="val" id="valNoise">1.2 N</span></label>
+          <input type="range" id="slNoise" min="0" max="5" step="0.1" value="1.2" />
         </div>
       </div>
 
@@ -379,6 +384,15 @@
   let lastSig = 1.0;
   let autoTarget = null;
   let botCounter = 1;
+  let noiseOn = false;
+  let noiseAmpN = 1.2;
+  // Box-Muller Gaussian white noise generator
+  function randn() {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
 
   // Exact Lagrangian rigid-body variable-length spherical pendulum physics (Eqs. 4-8)
   const PHYS = { m_s: 0.20, m_h: 0.30, M: 0.50, g: 9.81, F_p: 0.157, F_c: 1.5, c_a: 5.0, k_w: 0.6, c_w: 0.05 };
@@ -423,11 +437,24 @@
       const tauTipTh = r * dot(Ftip, etHat);
       const tauTipPh = r * sth * dot(Ftip, epHat);
 
+      // Optional white-noise disturbance force applied at the EXTERNAL handle p_handle = -(L - r) e_r
+      let FrN = 0, tauThN = 0, tauPhN = 0;
+      if (noiseOn && noiseAmpN > 0) {
+        const lever = -(L - r);
+        const fxh = randn() * noiseAmpN;
+        const fyh = randn() * noiseAmpN;
+        const fzh = randn() * noiseAmpN;
+        const fh = [fxh, fyh, fzh];
+        FrN = dot(fh, erHat);
+        tauThN = lever * dot(fh, etHat);
+        tauPhN = lever * sth * dot(fh, epHat);
+      }
+
       // Euler-Lagrange accelerations (Eqs. 6-8)
       const Ffric = PHYS.F_c * Math.tanh(vr / 1e-3) + PHYS.c_a * vr;
-      const ar = a.rLocked ? 0 : (PHYS.M * sc * (vth * vth + s2 * vph * vph) + PHYS.M * PHYS.g * cth + Fr - PHYS.F_p - Ffric + FtipR) / PHYS.M;
-      const ath = (-Ip * vr * vth + I * sth * cth * vph * vph - PHYS.M * PHYS.g * sc * sth - PHYS.k_w * th - PHYS.c_w * vth + tauTh + tauTipTh) / I;
-      const aph = (-Ip * vr * s2 * vph - 2 * I * sth * cth * vth * vph - PHYS.c_w * s2 * vph + tauPh + tauTipPh) / (I * s2);
+      const ar = a.rLocked ? 0 : (PHYS.M * sc * (vth * vth + s2 * vph * vph) + PHYS.M * PHYS.g * cth + Fr + FrN - PHYS.F_p - Ffric + FtipR) / PHYS.M;
+      const ath = (-Ip * vr * vth + I * sth * cth * vph * vph - PHYS.M * PHYS.g * sc * sth - PHYS.k_w * th - PHYS.c_w * vth + tauTh + tauThN + tauTipTh) / I;
+      const aph = (-Ip * vr * s2 * vph - 2 * I * sth * cth * vth * vph - PHYS.c_w * s2 * vph + tauPh + tauPhN + tauTipPh) / (I * s2);
 
       a.vr = a.rLocked ? 0 : vr + ar * h;
       a.vth = vth + ath * h;
@@ -680,6 +707,15 @@
     a.rLocked = !a.rLocked;
     if (a.rLocked) a.vr = 0;
     syncGamepadUI();
+  };
+  document.getElementById("gp-btn-noise").onclick = e => {
+    noiseOn = !noiseOn;
+    e.target.textContent = noiseOn ? "Noise: ON" : "Noise: OFF";
+    e.target.classList.toggle("danger", noiseOn);
+  };
+  document.getElementById("slNoise").oninput = e => {
+    noiseAmpN = parseFloat(e.target.value);
+    document.getElementById("valNoise").textContent = `${noiseAmpN.toFixed(1)} N`;
   };
 
   function syncGripperSliders() {
