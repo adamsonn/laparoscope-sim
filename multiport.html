@@ -298,8 +298,8 @@
           <button class="btn" id="gp-btn-noise" style="padding:5px 9px;font-size:11px;">Noise: OFF</button>
         </div>
         <div id="slNoiseWrap" style="width:100%;max-width:240px;margin-top:4px;">
-          <label style="font-size:10.5px;">Handle Noise <span class="val" id="valNoise">1.2 N</span></label>
-          <input type="range" id="slNoise" min="0" max="5" step="0.1" value="1.2" />
+          <label style="font-size:10.5px;">Handle Noise <span class="val" id="valNoise">0.36 N</span></label>
+          <input type="range" id="slNoise" min="0" max="1.5" step="0.02" value="0.36" />
         </div>
       </div>
 
@@ -451,7 +451,7 @@
   let autoTarget = null;
   let botCounter = 1;
   let noiseOn = false;
-  let noiseAmpN = 1.2;
+  let noiseAmpN = 0.36;
   let lidarOn = false;
   let lidarPts = []; // {p:[x,y,z], n:[nx,ny,nz], spec:0..1, color}
   const LIDAR_MAX = 420;
@@ -1378,17 +1378,17 @@
 
     // Keyboard steering of gripper
     let dr = 0, dth = 0, dph = 0;
-    if (keys["w"] || keys["arrowup"]) dr += 0.08;
-    if (keys["s"] || keys["arrowdown"]) dr -= 0.08;
-    if (keys["q"]) dth -= 0.7;
-    if (keys["e"]) dth += 0.7;
-    if (keys["a"] || keys["arrowleft"]) dph += 1.0;
-    if (keys["d"] || keys["arrowright"]) dph -= 1.0;
+    if (keys["w"] || keys["arrowup"]) dr += 0.025;
+    if (keys["s"] || keys["arrowdown"]) dr -= 0.025;
+    if (keys["q"]) dth -= 0.21;
+    if (keys["e"]) dth += 0.21;
+    if (keys["a"] || keys["arrowleft"]) dph += 0.30;
+    if (keys["d"] || keys["arrowright"]) dph -= 0.30;
     // Step Gripper with full Lagrangian physics (falls under gravity when PID is OFF!)
     if (!g.qRef) g.qRef = [g.r, g.th, g.ph];
     if (dr || dth || dph) {
       autoTarget = null;
-      moveGripperTowardSph(g.r + dr * dt, g.th + dth * dt, g.ph + dph * dt, dt, 0.08);
+      moveGripperTowardSph(g.r + dr * dt, g.th + dth * dt, g.ph + dph * dt, dt, 0.025);
       g.qRef = [g.r, g.th, g.ph];
     } else if (autoTarget) {
       const cur = tipOf(g);
@@ -1396,7 +1396,7 @@
       if (norm(d) < 0.002) { autoTarget = null; }
       else {
         const [tr, tth, tph] = dirToSph(sub(autoTarget, g.port));
-        moveGripperTowardSph(tr, tth, tph, dt, 0.055);
+        moveGripperTowardSph(tr, tth, tph, dt, 0.022);
         g.qRef = [g.r, g.th, g.ph];
       }
     } else if (g.pidOn === false || !joyDrag) {
@@ -1424,10 +1424,10 @@
         const cp = Math.cos(psi), sp = Math.sin(psi);
         const rx = joyVec[0] * cp - joyVec[1] * sp;
         const ry = joyVec[0] * sp + joyVec[1] * cp;
-        const nTh = clamp(pArm.th + ry * 0.85 * dt, 0.04, alphaMax);
-        const nPh = pArm.ph - rx * 1.15 * dt;
+        const nTh = clamp(pArm.th + ry * 0.26 * dt, 0.04, alphaMax);
+        const nPh = pArm.ph - rx * 0.35 * dt;
         if (pArm.id === "grip") {
-          moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.075);
+          moveGripperTowardSph(pArm.r, nTh, nPh, dt, 0.023);
           pArm.qRef = [pArm.r, pArm.th, pArm.ph];
         } else {
           pArm.th = nTh; pArm.ph = nPh;
