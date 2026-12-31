@@ -376,7 +376,8 @@
 
 <script>
 (() => {
-  const L = 0.31, wallThick = 0.03, reachMax = L - wallThick;
+  const L = 0.31, wallThick = 0.03, handleStop = 0.06, reachMax = L - wallThick - handleStop;
+  const Z_FLOOR = 0.20; // posterior abdominal cavity wall (bottom boundary)
   const alphaMax = 50 * Math.PI / 180;
   const fovHalf = 35 * Math.PI / 180;
 
@@ -565,11 +566,13 @@
       a.th += a.vth * h;
       a.ph += a.vph * h;
 
-      // Hard physical bounds: depth [3 cm, L-t_w] and trocar cone wall [2°, 50°]
+      // Hard physical bounds: depth [3 cm, reachMax], trocar cone wall [2°, 50°], and cavity floor (z <= Z_FLOOR)
       if (a.r < 0.03) { a.r = 0.03; a.vr = Math.max(0, a.vr); }
       if (a.r > reachMax) { a.r = reachMax; a.vr = Math.min(0, a.vr); }
       if (a.th < 0.04) { a.th = 0.04; a.vth = Math.max(0, a.vth); }
       if (a.th > alphaMax) { a.th = alphaMax; a.vth = Math.min(0, a.vth); }
+      const zFloorR = (Z_FLOOR - a.port[2]) / Math.max(Math.cos(a.th), 0.1);
+      if (a.r > zFloorR) { a.r = zFloorR; a.vr = Math.min(0, a.vr); }
     }
   }
 
@@ -887,7 +890,8 @@
     const vSafe = applyGovernor(cur, vCmd, govMode, g);
     const next = add(cur, mul(vSafe, dt));
     const [nr, nth, nph] = dirToSph(sub(next, g.port));
-    g.r = clamp(nr, 0.03, reachMax);
+    const zFloorMax = (Z_FLOOR - g.port[2]) / Math.max(Math.cos(clamp(nth, 0.04, alphaMax)), 0.1);
+    g.r = clamp(nr, 0.03, Math.min(reachMax, zFloorMax));
     g.th = clamp(nth, 0.04, alphaMax);
     g.ph = nph;
     syncGripperSliders();
@@ -1214,6 +1218,16 @@
     for (let y = -0.16; y <= 0.101; y += 0.04) {
       const a = p3([-0.04, y, 0]), b = p3([0.24, y, 0]);
       if (a && b) { ctxTop.beginPath(); ctxTop.moveTo(a[0], a[1]); ctxTop.lineTo(b[0], b[1]); ctxTop.stroke(); }
+    }
+    // Posterior abdominal cavity floor boundary (z = Z_FLOOR = 0.20 m)
+    ctxTop.strokeStyle = "rgba(148,163,184,0.22)"; ctxTop.lineWidth = 1;
+    const flCorners = [p3([-0.04, -0.16, Z_FLOOR]), p3([0.24, -0.16, Z_FLOOR]), p3([0.24, 0.10, Z_FLOOR]), p3([-0.04, 0.10, Z_FLOOR])];
+    if (flCorners.every(Boolean)) {
+      ctxTop.fillStyle = "rgba(30,41,59,0.25)";
+      ctxTop.beginPath();
+      ctxTop.moveTo(flCorners[0][0], flCorners[0][1]);
+      for (let i = 1; i < 4; i++) ctxTop.lineTo(flCorners[i][0], flCorners[i][1]);
+      ctxTop.closePath(); ctxTop.fill(); ctxTop.stroke();
     }
 
     // Observable (red) vs Controllable (green) 3D cloud at z = 0.15 m
