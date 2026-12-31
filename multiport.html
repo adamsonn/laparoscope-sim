@@ -197,10 +197,12 @@
   <!-- Dual Views (side-by-side on desktop AND mobile; 3D pane toggleable) -->
   <div id="viewsGrid" class="grid-views">
     <div id="pane3d" class="card">
-      <div class="view-hdr">
+      <div class="view-hdr" style="flex-wrap:wrap;gap:6px;">
         <span id="leftTitle">3D Scene <span style="color:var(--muted);font-weight:400">(drag · scroll)</span></span>
-        <div class="row" style="gap:6px;">
-          <button class="btn primary" id="btnTopMode" style="padding:3px 9px;font-size:11px;">View: 3D Orbit</button>
+        <div class="row" style="gap:5px;">
+          <select id="selPortTop" style="width:auto;padding:2px 6px;font-size:11px;min-width:95px;" title="Select port to move"></select>
+          <button class="btn primary" id="btnTopMode" style="padding:3px 8px;font-size:11px;">Place Port</button>
+          <button class="btn" id="btnResetPorts" style="padding:3px 8px;font-size:11px;">Reset Ports</button>
           <span style="font-size:11px"><span style="color:#ef4444">■</span> Obs &nbsp;<span style="color:#22c55e">■</span> Ctrl</span>
         </div>
       </div>
@@ -632,6 +634,11 @@
       robotList.appendChild(div);
     }
     selPort.value = agents.some(a => a.id === prev) ? prev : "grip";
+    const selPortTop = document.getElementById("selPortTop");
+    if (selPortTop) {
+      selPortTop.innerHTML = selPort.innerHTML;
+      selPortTop.value = selPort.value;
+    }
     pilotId = agents.some(a => a.id === prevPilot) ? prevPilot : "grip";
     selPilot.value = pilotId;
     document.getElementById("stBots").textContent = String(agents.length);
@@ -1052,12 +1059,25 @@
 
   const btnTopMode = document.getElementById("btnTopMode");
   const leftTitle = document.getElementById("leftTitle");
+  const selPortTopEl = document.getElementById("selPortTop");
+  if (selPortTopEl) {
+    selPortTopEl.onchange = e => { selPort.value = e.target.value; };
+    selPort.addEventListener("change", e => { selPortTopEl.value = e.target.value; });
+  }
+  document.getElementById("btnResetPorts").onclick = () => {
+    const cam = getAgent("cam"), g1 = getAgent("grip"), g2 = getAgent("grip2");
+    if (cam) cam.port = [0.0, 0.0, 0.0];
+    if (g1) g1.port = [0.17, 0.02, 0.0];
+    if (g2) g2.port = [0.12, -0.12, 0.0];
+    syncPortUI();
+  };
   btnTopMode.onclick = () => {
     topViewMode = topViewMode === "3d" ? "top" : "3d";
-    btnTopMode.textContent = topViewMode === "3d" ? "View: 3D Orbit" : "View: Top-Down (Place)";
+    btnTopMode.textContent = topViewMode === "3d" ? "Place Port" : "Back to 3D";
+    btnTopMode.classList.toggle("green", topViewMode === "top");
     leftTitle.innerHTML = topViewMode === "3d"
-      ? '3D Scene <span style="color:var(--muted);font-weight:400">(drag to orbit · scroll to zoom)</span>'
-      : 'Top-Down Abdominal Map <span style="color:var(--muted);font-weight:400">(click to place selected port)</span>';
+      ? '3D Scene <span style="color:var(--muted);font-weight:400">(drag · scroll)</span>'
+      : 'Click Map to Move <strong style="color:#4ade80">' + (getAgent(selPort.value)?.name || "Port") + '</strong>';
   };
 
   cvTop.style.touchAction = "none";
