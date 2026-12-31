@@ -143,6 +143,40 @@
       .joy-base { width: 116px; height: 116px; }
       .joy-puck { width: 38px; height: 38px; font-size: 9px; }
     }
+
+    /* Full-screen iPhone HUD mode with translucent floating controls */
+    #hudOverlayBar { display: none; }
+    body.hud-mode { overflow: hidden; padding: 0; }
+    body.hud-mode .header,
+    body.hud-mode .stats,
+    body.hud-mode .grid-ctrl,
+    body.hud-mode #pane3d,
+    body.hud-mode .view-hdr,
+    body.hud-mode #lobbyCard { display: none !important; }
+    body.hud-mode .wrap { max-width: none; gap: 0; }
+    body.hud-mode .grid-views { display: block; }
+    body.hud-mode #paneCam {
+      position: fixed; inset: 0; z-index: 10; border: none; border-radius: 0; padding: 0; margin: 0; background: #000;
+    }
+    body.hud-mode #cvCam { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+    body.hud-mode #hudOverlayBar {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(15,23,42,0.58); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(148,163,184,0.3); border-radius: 12px; padding: 7px 10px; font-size: 12px;
+    }
+    body.hud-mode #gpCard {
+      position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 25;
+      background: rgba(15,23,42,0.36) !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      border: 1px solid rgba(148,163,184,0.28); padding: 6px 8px; margin: 0;
+    }
+    body.hud-mode .gamepad-card { padding: 4px 2px; gap: 4px; }
+    body.hud-mode .gp-title, body.hud-mode #gpHint { display: none; }
+    body.hud-mode .wheel-track { width: 48px; height: 112px; opacity: 0.85; }
+    body.hud-mode .roll-dial { width: 84px; height: 84px; opacity: 0.85; }
+    body.hud-mode .joy-base { width: 102px; height: 102px; opacity: 0.85; }
+    body.hud-mode .joy-puck { width: 34px; height: 34px; font-size: 8.5px; }
+    body.hud-mode #slNoiseWrap { display: none; }
   </style>
 </head>
 <body>
@@ -153,6 +187,7 @@
       <p class="sub">Place trocar ports anywhere, deploy a PID camera robot, stack assisted robots, and pilot the <strong>gripper</strong> toward the CBD under the Eq. (12) safety governor. · <a href="index.html">← Single-Scope Dynamics Sim</a></p>
     </div>
     <div class="row">
+      <button class="btn primary" id="btnHudMode">📱 iPhone HUD</button>
       <button class="btn" id="btnLidar">LiDAR Map: OFF</button>
       <button class="btn" id="btnClearMap" style="display:none;">Clear Map</button>
       <select id="selGame" style="width:auto;padding:5px 8px;font-size:12px;">
@@ -167,7 +202,7 @@
   </div>
 
   <!-- 2–3 Player Lobby & CPU Seat Selector -->
-  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;">
+  <div id="lobbyCard" class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;">
     <div class="row" style="gap:8px;">
       <strong style="font-size:12px;color:#e2e8f0;">Multiplayer Lobby (max 3: 1 Cam + 2 Grippers):</strong>
       <button class="btn primary" id="btnHost" style="padding:5px 10px;font-size:11.5px;">Create Room</button>
@@ -194,6 +229,14 @@
     <div class="stat"><div class="k">Active Robots / Ports</div><div class="v" id="stBots">2</div></div>
   </div>
 
+  <!-- Floating Top Bar (visible only in iPhone HUD Mode) -->
+  <div id="hudOverlayBar">
+    <span id="hudZone"><span class="badge green">GREEN</span></span>
+    <span id="hudClear" style="font-variant-numeric:tabular-nums;font-weight:700;">-- mm</span>
+    <span id="hudForce" style="font-variant-numeric:tabular-nums;font-weight:700;">0.00 N</span>
+    <button class="btn danger" id="btnExitHud" style="padding:4px 9px;font-size:11px;">✕ Exit</button>
+  </div>
+
   <!-- Dual Views (side-by-side on desktop AND mobile; 3D pane toggleable) -->
   <div id="viewsGrid" class="grid-views">
     <div id="pane3d" class="card">
@@ -208,7 +251,7 @@
       </div>
       <canvas id="cvTop"></canvas>
     </div>
-    <div class="card">
+    <div id="paneCam" class="card">
       <div class="view-hdr">
         <span>Endoscope View</span>
         <div class="row" style="gap:5px;">
@@ -221,13 +264,13 @@
   </div>
 
   <!-- Dual-Thumb Interactive Gamepad (controls whichever arm you select!) -->
-  <div class="card">
+  <div id="gpCard" class="card">
     <div class="row" style="justify-content:space-between; margin-bottom:8px;">
       <div class="row">
         <span style="font-size:12px;font-weight:700;color:#e2e8f0;">Dials Controlling:</span>
         <select id="selPilot" style="width:auto;min-width:190px;"></select>
       </div>
-      <span style="font-size:11px;color:var(--muted);">Switch between <strong>Gripper</strong>, <strong>Camera</strong>, or any <strong>Assisted Robot</strong></span>
+      <span id="gpHint" style="font-size:11px;color:var(--muted);">Switch between <strong>Gripper</strong>, <strong>Camera</strong>, or any <strong>Assisted Robot</strong></span>
     </div>
     <div class="gamepad-card">
       <div class="gp-col">
@@ -253,7 +296,7 @@
           <button class="btn" id="gp-btn-mode" style="padding:5px 9px;font-size:11px;">Safety: OFF</button>
           <button class="btn" id="gp-btn-noise" style="padding:5px 9px;font-size:11px;">Noise: OFF</button>
         </div>
-        <div style="width:100%;max-width:240px;margin-top:4px;">
+        <div id="slNoiseWrap" style="width:100%;max-width:240px;margin-top:4px;">
           <label style="font-size:10.5px;">Handle Noise <span class="val" id="valNoise">1.2 N</span></label>
           <input type="range" id="slNoise" min="0" max="5" step="0.1" value="1.2" />
         </div>
@@ -851,6 +894,8 @@
     syncGamepadUI();
   };
   document.getElementById("btnReset").onclick = resetScene;
+  document.getElementById("btnHudMode").onclick = () => document.body.classList.add("hud-mode");
+  document.getElementById("btnExitHud").onclick = () => document.body.classList.remove("hud-mode");
   document.getElementById("btnLidar").onclick = e => {
     lidarOn = !lidarOn;
     e.target.textContent = lidarOn ? "LiDAR Map: ON" : "LiDAR Map: OFF";
@@ -1361,6 +1406,13 @@
     const fEl = document.getElementById("stForce");
     fEl.textContent = `${force.toFixed(2)} N`;
     fEl.style.color = force > 1.0 ? "#f87171" : force > 0 ? "#facc15" : "#4ade80";
+    // Keep floating iPhone HUD bar synced
+    const hz = document.getElementById("hudZone");
+    if (hz) hz.innerHTML = `<span class="badge ${zCls}">${zone}</span>`;
+    const hc = document.getElementById("hudClear");
+    if (hc) hc.textContent = `${(worst.d * 1000).toFixed(1)} mm`;
+    const hf = document.getElementById("hudForce");
+    if (hf) { hf.textContent = `${force.toFixed(2)} N`; hf.style.color = fEl.style.color; }
     document.getElementById("stSig").textContent = lastSig.toFixed(2);
     syncGamepadUI();
   }
