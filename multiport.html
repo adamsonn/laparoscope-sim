@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Multi-Port Laparoscopic Gripper &amp; Assisted-Robot Simulator</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
       --bg: #0f141b;
@@ -148,8 +149,26 @@
       <p class="sub">Place trocar ports anywhere, deploy a PID camera robot, stack assisted robots, and pilot the <strong>gripper</strong> toward the CBD under the Eq. (12) safety governor. · <a href="index.html">← Single-Scope Dynamics Sim</a></p>
     </div>
     <div class="row">
-      <button class="btn green" id="btnAddBot">+ Add Assisted Robot</button>
+      <button class="btn green" id="btnAddBot">+ Add Gripper 2 (max 3)</button>
       <button class="btn" id="btnReset">Reset Scene</button>
+    </div>
+  </div>
+
+  <!-- 2–3 Player Lobby & CPU Seat Selector -->
+  <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;">
+    <div class="row" style="gap:8px;">
+      <strong style="font-size:12px;color:#e2e8f0;">Multiplayer Lobby (max 3: 1 Cam + 2 Grippers):</strong>
+      <button class="btn primary" id="btnHost" style="padding:5px 10px;font-size:11.5px;">Create Room</button>
+      <input id="inpRoom" placeholder="Room code" style="width:105px;background:var(--sec);color:var(--fg);border:1px solid var(--border);border-radius:7px;padding:5px 8px;font-size:12px;font-family:Consolas,monospace;" />
+      <select id="selJoinSeat" style="width:auto;padding:5px 8px;font-size:11.5px;">
+        <option value="grip">Join as Gripper 1</option>
+        <option value="cam">Join as Camera</option>
+        <option value="grip2">Join as Gripper 2</option>
+      </select>
+      <button class="btn green" id="btnJoin" style="padding:5px 10px;font-size:11.5px;">Join</button>
+    </div>
+    <div class="row" style="gap:8px;font-size:11.5px;">
+      <span id="lobbyStatus" style="color:var(--muted);">Single-player (local CPU seats active)</span>
     </div>
   </div>
 
@@ -431,8 +450,8 @@
     botCounter = 1;
     autoTarget = null;
     agents = [
-      { id: "cam", name: "PID Camera Robot", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, psi: 0, color: "#f97316", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.11, 0.48, -0.65] },
-      { id: "grip", name: "Gripper (You)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, psi: 0, color: "#22c55e", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.16, 0.50, -2.4] },
+      { id: "cam", name: "Camera (CAM)", role: "camera", port: [0.0, 0.0, 0.0], r: 0.11, th: 0.48, ph: -0.65, psi: 0, color: "#f97316", barrier: "#ef4444", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.11, 0.48, -0.65], cpu: false },
+      { id: "grip", name: "Gripper 1 (Cyan)", role: "gripper", port: [0.17, 0.02, 0.0], r: 0.16, th: 0.50, ph: -2.4, psi: 0, color: "#06b6d4", barrier: "#22d3ee", vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.16, 0.50, -2.4], cpu: false },
     ];
     syncPortUI();
     syncGripperSliders();
@@ -524,9 +543,11 @@
         rm.onclick = () => { agents = agents.filter(x => x.id !== a.id); if (pilotId === a.id) pilotId = "grip"; syncPortUI(); };
         div.appendChild(rm);
       } else {
-        const tag = document.createElement("span");
-        tag.style.color = "var(--muted)"; tag.textContent = a.role === "camera" ? "Camera" : "Gripper";
-        div.appendChild(tag);
+        const cpuBtn = document.createElement("button");
+        cpuBtn.className = "btn"; cpuBtn.style.padding = "2px 7px"; cpuBtn.style.fontSize = "10px";
+        cpuBtn.textContent = a.cpu ? "CPU" : "Human";
+        cpuBtn.onclick = () => { a.cpu = !a.cpu; syncPortUI(); };
+        div.appendChild(cpuBtn);
       }
       robotList.appendChild(div);
     }
@@ -716,16 +737,97 @@
   document.getElementById("btnRetreat").onclick = () => { autoTarget = [0.14, 0.01, 0.07]; };
   document.getElementById("btnReset").onclick = resetScene;
   document.getElementById("btnAddBot").onclick = () => {
-    const id = "bot" + (++botCounter);
-    const presets = [[0.12, -0.12, 0.0], [0.11, 0.08, 0.0], [0.05, -0.14, 0.0], [0.20, -0.05, 0.0]];
-    const p = presets[(botCounter - 2) % presets.length];
+    // Hard cap: max 3 total players/arms (1 Camera + 2 Grippers)
+    if (agents.length >= 3) {
+      document.getElementById("lobbyStatus").textContent = "Cap reached: max 3 players (1 Camera + 2 Grippers).";
+      return;
+    }
     agents.push({
-      id, name: `Assisted Robot #${botCounter - 1}`, role: "assist",
-      port: [...p], r: 0.14, th: 0.45, ph: -1.5, psi: 0, color: "#a855f7",
-      phase: botCounter * 1.3, vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.14, 0.45, -1.5]
+      id: "grip2", name: "Gripper 2 (Violet)", role: "assist",
+      port: [0.12, -0.12, 0.0], r: 0.14, th: 0.45, ph: -1.5, psi: 0,
+      color: "#a855f7", barrier: "#e879f9", phase: 1.3,
+      vr: 0, vth: 0, vph: 0, pidOn: true, rLocked: false, qRef: [0.14, 0.45, -1.5], cpu: true
     });
     syncPortUI();
   };
+
+  // ---------- Lightweight P2P WebRTC Lobby (PeerJS, zero backend server) ----------
+  let peer = null, netRole = "solo", hostConn = null, guestConns = {};
+  const lobbyStatus = document.getElementById("lobbyStatus");
+  document.getElementById("btnHost").onclick = () => {
+    if (typeof Peer === "undefined") { lobbyStatus.textContent = "PeerJS blocked/offline — single-player active."; return; }
+    const code = "LAP" + Math.floor(1000 + Math.random() * 9000);
+    if (peer) peer.destroy();
+    peer = new Peer(code);
+    netRole = "host";
+    lobbyStatus.textContent = `Opening room ${code}...`;
+    peer.on("open", id => {
+      document.getElementById("inpRoom").value = id;
+      lobbyStatus.innerHTML = `Room <strong style="color:#4ade80">${id}</strong> ready — share code to join (0/2 guests)`;
+    });
+    peer.on("connection", conn => {
+      if (Object.keys(guestConns).length >= 2) { conn.close(); return; }
+      conn.on("data", msg => {
+        if (msg.type === "join") {
+          const seat = msg.seat || "grip";
+          if (seat === "grip2" && !agents.some(a => a.id === "grip2")) {
+            document.getElementById("btnAddBot").click();
+          }
+          guestConns[seat] = conn;
+          const a = getAgent(seat); if (a) a.cpu = false;
+          lobbyStatus.innerHTML = `Room <strong style="color:#4ade80">${peer.id}</strong> — ${Object.keys(guestConns).length} guest(s) connected`;
+          syncPortUI();
+        } else if (msg.type === "input") {
+          const a = getAgent(msg.seat);
+          if (a) { a.qRef = msg.qRef; a.psi = msg.psi; a.pidOn = msg.pidOn; a.rLocked = msg.rLocked; }
+        }
+      });
+      conn.on("close", () => {
+        for (const k of Object.keys(guestConns)) if (guestConns[k] === conn) delete guestConns[k];
+        lobbyStatus.innerHTML = `Room <strong style="color:#4ade80">${peer.id}</strong> — ${Object.keys(guestConns).length} guest(s) connected`;
+      });
+    });
+    peer.on("error", e => { lobbyStatus.textContent = "Lobby error: " + e.type; });
+  };
+  document.getElementById("btnJoin").onclick = () => {
+    const code = document.getElementById("inpRoom").value.trim().toUpperCase();
+    const seat = document.getElementById("selJoinSeat").value;
+    if (!code || typeof Peer === "undefined") { lobbyStatus.textContent = "Enter a valid room code."; return; }
+    if (peer) peer.destroy();
+    peer = new Peer();
+    netRole = "guest";
+    pilotId = seat;
+    lobbyStatus.textContent = `Connecting to ${code} as ${seat}...`;
+    peer.on("open", () => {
+      hostConn = peer.connect(code);
+      hostConn.on("open", () => {
+        hostConn.send({ type: "join", seat });
+        lobbyStatus.innerHTML = `Joined <strong style="color:#4ade80">${code}</strong> as <strong>${seat.toUpperCase()}</strong>`;
+      });
+      hostConn.on("data", msg => {
+        if (msg.type === "state" && Array.isArray(msg.agents)) {
+          for (const sa of msg.agents) {
+            const loc = getAgent(sa.id);
+            if (loc && sa.id !== pilotId) {
+              loc.r = sa.r; loc.th = sa.th; loc.ph = sa.ph; loc.psi = sa.psi; loc.port = sa.port;
+            } else if (!loc && sa.id === "grip2") {
+              document.getElementById("btnAddBot").click();
+            }
+          }
+        }
+      });
+      hostConn.on("error", e => { lobbyStatus.textContent = "Connection error: " + e.type; });
+    });
+  };
+  setInterval(() => {
+    if (netRole === "host" && Object.keys(guestConns).length) {
+      const snap = { type: "state", agents: agents.map(a => ({ id: a.id, r: a.r, th: a.th, ph: a.ph, psi: a.psi, port: a.port })) };
+      for (const c of Object.values(guestConns)) if (c.open) c.send(snap);
+    } else if (netRole === "guest" && hostConn && hostConn.open) {
+      const p = getPilot();
+      if (p) hostConn.send({ type: "input", seat: pilotId, qRef: [p.r, p.th, p.ph], psi: p.psi, pidOn: p.pidOn, rLocked: p.rLocked });
+    }
+  }, 60);
   document.querySelectorAll("[data-preset]").forEach(btn => {
     btn.onclick = () => {
       const a = getAgent(selPort.value);
@@ -1172,6 +1274,26 @@
         const lw = Math.max(3, (st.radius * 2 / ((pa[2] + pb[2]) * 0.5)) * focal);
         ctxCam.strokeStyle = st.color; ctxCam.lineWidth = lw; ctxCam.lineCap = "round";
         ctxCam.beginPath(); ctxCam.moveTo(pa[0], pa[1]); ctxCam.lineTo(pb[0], pb[1]); ctxCam.stroke();
+      }
+    }
+
+    // Safety barrier projections inside Endoscope View (distinct color per gripper!)
+    const paCbd = proj(CBD.a), pbCbd = proj(CBD.b);
+    if (paCbd && pbCbd) {
+      const midZ = (paCbd[2] + pbCbd[2]) * 0.5;
+      for (const gArm of agents.filter(a => a.role !== "camera")) {
+        const dCbd = distStruct(CBD, tipOf(gArm));
+        const inWarn = dCbd < CBD.yellow * zoneScale;
+        const inRed = dCbd < CBD.red * zoneScale;
+        const col = gArm.barrier || gArm.color;
+        ctxCam.save();
+        ctxCam.strokeStyle = col;
+        ctxCam.globalAlpha = inRed ? 0.65 : inWarn ? 0.38 : 0.16;
+        ctxCam.lineWidth = Math.max(8, (CBD.red * zoneScale * 2 / midZ) * focal);
+        ctxCam.lineCap = "round";
+        ctxCam.setLineDash(inRed ? [] : [8, 6]);
+        ctxCam.beginPath(); ctxCam.moveTo(paCbd[0], paCbd[1]); ctxCam.lineTo(pbCbd[0], pbCbd[1]); ctxCam.stroke();
+        ctxCam.restore();
       }
     }
 
